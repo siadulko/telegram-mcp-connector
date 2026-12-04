@@ -233,6 +233,15 @@ class Database:
             "SELECT COUNT(*) FROM messages WHERE chat_id = ?", (chat_id,)
         ).fetchone()[0]
 
+    def sync_overview(self) -> list[sqlite3.Row]:
+        """Per chat: title, cursor, last sync time, stored message count."""
+        return self.conn.execute(
+            """SELECT c.chat_id, c.kind, c.title, s.last_message_id, s.last_synced_at,
+                      (SELECT COUNT(*) FROM messages m WHERE m.chat_id = c.chat_id) AS n
+               FROM chats c LEFT JOIN sync_state s ON s.chat_id = c.chat_id
+               ORDER BY c.title"""
+        ).fetchall()
+
     def messages_for_day(self, chat_id: int, day: str) -> list[sqlite3.Row]:
         return self.conn.execute(
             """SELECT * FROM messages WHERE chat_id = ? AND local_day = ?

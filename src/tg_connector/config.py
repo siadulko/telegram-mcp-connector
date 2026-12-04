@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from datetime import time
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -50,6 +51,19 @@ def _int(name: str, default: int) -> int:
         raise ConfigError(f"{name} must be an integer, got {raw!r}") from e
 
 
+SUPPORTED_KINDS = ("dm", "bot", "group", "supergroup", "channel")
+DEFAULT_KINDS = ("dm", "group", "supergroup")
+
+
+def _daily_time(name: str, default: str) -> time:
+    raw = os.getenv(name, "").strip() or default
+    try:
+        hh, mm = raw.split(":")
+        return time(int(hh), int(mm))
+    except ValueError as e:
+        raise ConfigError(f"{name} must be HH:MM, got {raw!r}") from e
+
+
 def _list(name: str) -> list[str]:
     raw = os.getenv(name, "")
     return [item.strip() for item in raw.split(",") if item.strip()]
@@ -68,8 +82,9 @@ class Settings:
     db_path: Path
 
     sync_chats: list[str] = field(default_factory=list)
-    sync_interval_seconds: int = 900
-    initial_backfill_days: int = 7
+    sync_kinds: tuple[str, ...] = DEFAULT_KINDS
+    sync_daily_at: time = field(default_factory=lambda: time(9, 0))
+    initial_backfill_days: int = 3
     summary_timezone: ZoneInfo = field(default_factory=lambda: ZoneInfo("UTC"))
 
     log_level: str = "INFO"
@@ -117,10 +132,16 @@ def load_settings(env_file: str | os.PathLike[str] | None = ".env") -> Settings:
     except ZoneInfoNotFoundError as e:
         raise ConfigError(f"Unknown SUMMARY_TIMEZONE {tz_name!r}") from e
 
-    interval = _int("SYNC_INTERVAL_SECONDS", 900)
-    backfill = _int("INITIAL_BACKFILL_DAYS", 7)
-    if interval < 0 or backfill < 0:
-        raise ConfigError("SYNC_INTERVAL_SECONDS and INITIAL_BACKFILL_DAYS must be >= 0")
+    backfill = _int("INITIAL_BACKFILL_DAYS", 3)
+    if backfill < 0:
+        raise ConfigError("INITIAL_BACKFILL_DAYS must be >= 0")
+
+    kinds = tuple(k.lower() for k in _list("SYNC_KINDS")) or DEFAULT_KINDS
+    unknown = set(kinds) - set(SUPPORTED_KINDS)
+    if unknown:
+        raise ConfigError(
+            f"SYNC_KINDS has unknown values {sorted(unknown)}; allowed: {SUPPORTED_KINDS}"
+        )
 
     return Settings(
         tg_api_id=api_id,
@@ -131,7 +152,8 @@ def load_settings(env_file: str | os.PathLike[str] | None = ".env") -> Settings:
         anthropic_model=os.getenv("ANTHROPIC_MODEL", "").strip() or "claude-sonnet-5-5",
         db_path=Path(os.getenv("DB_PATH", "data/connector.db")),
         sync_chats=_list("SYNC_CHATS"),
-        sync_interval_seconds=interval,
+        sync_kinds=kinds,
+        sync_daily_at=_daily_time("SYNC_DAILY_AT", "09:00"),
         initial_backfill_days=backfill,
         summary_timezone=tz,
         log_level=(os.getenv("LOG_LEVEL", "").strip() or "INFO").upper(),

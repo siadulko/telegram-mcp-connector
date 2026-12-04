@@ -12,18 +12,26 @@ from __future__ import annotations
 
 import getpass
 import logging
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from telethon import TelegramClient, utils
 from telethon.tl import types
 
 from .config import ConfigError, Settings
+from .models import StoredMessage
 
 log = logging.getLogger(__name__)
 
 ChatKind = Literal["dm", "bot", "group", "supergroup", "channel"]
+
+# Telegram's own service account: it delivers login codes. Never stored,
+# never sent to the LLM, whatever the settings say.
+TELEGRAM_SERVICE_USER_ID = 777000
 
 
 class NotAuthorizedError(RuntimeError):
@@ -135,3 +143,90 @@ async def list_chats(client: TelegramClient, limit: int | None = None) -> list[C
             )
         )
     return chats
+
+
+# --------------------------------------------------------------- messages
+
+_MEDIA_NAMES = {
+    types.MessageMediaPhoto: "photo",
+    types.MessageMediaDocument: "document",
+    types.MessageMediaWebPage: "link",
+    types.MessageMediaGeo: "location",
+    types.MessageMediaGeoLive: "location",
+    types.MessageMediaVenue: "location",
+    types.MessageMediaContact: "contact",
+    types.MessageMediaPoll: "poll",
+    types.MessageMediaDice: "dice",
+}
+
+
+def _media_type(message: object) -> str | None:
+    media = getattr(message, "media", None)
+    if media is None or isinstance(media, types.MessageMediaEmpty):
+        return None
+    if isinstance(media, types.MessageMediaDocument) and media.document is not None:
+        for attr in getattr(media.document, "attributes", []) or []:
+            if isinstance(attr, types.DocumentAttributeSticker):
+                return "sticker"
+            if isinstance(attr, types.DocumentAttributeAnimated):
+                return "gif"
+            if isinstance(attr, types.DocumentAttributeAudio):
+                return "voice" if attr.voice else "audio"
+            if isinstance(attr, types.DocumentAttributeVideo):
+                return "video_note" if attr.round_message else "video"
+    return _MEDIA_NAMES.get(type(media), "other")
+
+
+def to_stored(message: object, chat_id: int, tz: ZoneInfo) -> StoredMessage:
+    """Convert a Telethon message into our storage model."""
+    date = getattr(message, "date", None) or datetime.now(UTC)
+    if date.tzinfo is None:
+        date = date.replace(tzinfo=UTC)
+    sender = getattr(message, "sender", None)
+    reply_to = getattr(message, "reply_to", None)
+    return StoredMessage(
+        chat_id=chat_id,
+        message_id=message.id,  # type: ignore[attr-defined]
+        date_utc=date.astimezone(UTC),
+        local_day=date.astimezone(tz).date().isoformat(),
+        sender_id=getattr(message, "sender_id", None),
+        sender_name=display_title(sender) if sender is not None else None,
+        text=getattr(message, "message", None) or "",
+        is_outgoing=bool(getattr(message, "out", False)),
+        reply_to_id=getattr(reply_to, "reply_to_msg_id", None),
+        media_type=_media_type(message),
+        is_service=isinstance(message, types.MessageService)
+        or getattr(message, "action", None) is not None,
+    )
+
+
+class TelethonSource:
+    """The `MessageSource` used in production (see ingest.py for the protocol)."""
+
+    def __init__(self, client: TelegramClient, tz: ZoneInfo) -> None:
+        self.client = client
+        self.tz = tz
+
+    async def list_chats(self) -> list[ChatInfo]:
+        # Exclusions (service account, banks) are applied in ingest.select_chats.
+        return await list_chats(self.client)
+
+    async def latest_message_id(self, chat_id: int) -> int:
+        msgs = await self.client.get_messages(chat_id, limit=1)
+        return msgs[0].id if msgs else 0
+
+    async def iter_messages(
+        self, chat_id: int, *, min_id: int | None, since: datetime | None
+    ) -> AsyncIterator[StoredMessage]:
+        """Yield messages oldest -> newest.
+
+        min_id: only ids strictly greater (incremental sync).
+        since:  only messages after this time (first sync backfill window).
+        """
+        kwargs: dict = {"reverse": True}
+        if min_id is not None:
+            kwargs["min_id"] = min_id
+        elif since is not None:
+            kwargs["offset_date"] = since
+        async for m in self.client.iter_messages(chat_id, **kwargs):
+            yield to_stored(m, chat_id, self.tz)
