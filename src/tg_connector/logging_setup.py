@@ -18,6 +18,8 @@ def setup_logging(level: str = "INFO") -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level)
-    # Telethon is chatty at INFO; keep it quiet unless we're debugging.
+    # Libraries are chatty at INFO (every HTTP request); keep them quiet unless
+    # we're debugging. Our own modules log what matters, including token usage.
     if level != "DEBUG":
-        logging.getLogger("telethon").setLevel(logging.WARNING)
+        for name in ("telethon", "httpx", "httpx2", "anthropic"):
+            logging.getLogger(name).setLevel(logging.WARNING)

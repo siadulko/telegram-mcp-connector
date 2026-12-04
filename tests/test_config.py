@@ -5,7 +5,7 @@ from tg_connector.config import ConfigError, Secret, load_settings
 ENV_KEYS = [
     "TG_API_ID", "TG_API_HASH", "TG_PHONE", "TG_SESSION_PATH", "ANTHROPIC_API_KEY",
     "ANTHROPIC_MODEL", "DB_PATH", "SYNC_CHATS", "SYNC_KINDS", "SYNC_DAILY_AT",
-    "INITIAL_BACKFILL_DAYS", "SUMMARY_TIMEZONE", "LOG_LEVEL",
+    "INITIAL_BACKFILL_DAYS", "SUMMARY_TIMEZONE", "LOG_LEVEL", "ANTHROPIC_EFFORT",
 ]
 
 
@@ -27,6 +27,8 @@ def test_defaults_without_env():
     assert s.tg_api_id is None
     assert s.sync_kinds == ("dm", "group", "supergroup")
     assert s.initial_backfill_days == 3
+    assert s.anthropic_model == "claude-opus-5-5"
+    assert s.anthropic_effort == "medium"
     assert s.sync_daily_at.hour == 9 and s.sync_daily_at.minute == 0
     assert s.summary_timezone.key == "UTC"
     with pytest.raises(ConfigError):
@@ -64,6 +66,7 @@ def test_parses_lists_and_timezone(monkeypatch):
         ("SYNC_KINDS", "dm,forum"),
         ("SYNC_DAILY_AT", "9am"),
         ("SYNC_DAILY_AT", "25:00"),
+        ("ANTHROPIC_EFFORT", "turbo"),
     ],
 )
 def test_invalid_values(monkeypatch, key, value):

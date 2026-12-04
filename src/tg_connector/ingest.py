@@ -25,7 +25,8 @@ import logging
 import os
 import socket
 import uuid
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Literal, Protocol
@@ -137,6 +138,25 @@ def make_owner() -> str:
     return f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
 
 
+@contextmanager
+def run_lock(db: Database, owner: str) -> Iterator[bool]:
+    """Hold the single-runner lease for the block. Yields False if another
+    run holds it (the block must then do nothing)."""
+    if not db.acquire_lock(LOCK_NAME, owner, LOCK_TTL_SECONDS):
+        log.info("skipped: already running (%s)", db.lock_holder(LOCK_NAME))
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        db.release_lock(LOCK_NAME, owner)
+
+
+def renew_lock(db: Database, owner: str) -> None:
+    if not db.acquire_lock(LOCK_NAME, owner, LOCK_TTL_SECONDS):
+        raise LockLostError("sync lock was taken over by another run")
+
+
 async def sync_once(
     db: Database,
     source: MessageSource,
@@ -146,36 +166,40 @@ async def sync_once(
     now: datetime | None = None,
     owner: str | None = None,
 ) -> SyncResult:
+    """Ingest only, under its own lock (pipeline.run_pipeline adds summaries)."""
     owner = owner or make_owner()
-    if not db.acquire_lock(LOCK_NAME, owner, LOCK_TTL_SECONDS):
-        holder = db.lock_holder(LOCK_NAME)
-        log.info("sync skipped: already running (%s)", holder)
-        return SyncResult(status="already_running", lock_holder=holder)
+    with run_lock(db, owner) as acquired:
+        if not acquired:
+            return SyncResult(status="already_running", lock_holder=db.lock_holder(LOCK_NAME))
+        return await ingest(db, source, settings, owner=owner, only=only, now=now)
 
+
+async def ingest(
+    db: Database,
+    source: MessageSource,
+    settings: Settings,
+    *,
+    owner: str,
+    only: Iterable[int] | None = None,
+    now: datetime | None = None,
+) -> SyncResult:
+    """Fetch new messages. Caller must hold the run lock as `owner`."""
     now = now or datetime.now(UTC)
     result = SyncResult(status="ok")
-    try:
-        sel = select_chats(await source.list_chats(), settings, only)
-        chats, result.unmatched, result.excluded = sel.chats, sel.unmatched, sel.excluded
-        for name in result.unmatched:
-            log.warning("SYNC_CHATS entry %r not found among your dialogs", name)
-        for chat_id, reason in result.excluded:
-            log.debug("chat %s excluded (%s)", chat_id, reason)
-        log.info("sync started: %d chats (%d excluded)", len(chats), len(result.excluded))
-        for chat in chats:
-            db.upsert_chat(chat.id, chat.kind, chat.title, chat.username)
-            result.chats.append(await _sync_chat(db, source, settings, chat, now, owner))
-            _renew(db, owner)
-        log.info("sync finished: %d new messages, %d errors",
-                 result.total_new, len(result.errors))
-        return result
-    finally:
-        db.release_lock(LOCK_NAME, owner)
-
-
-def _renew(db: Database, owner: str) -> None:
-    if not db.acquire_lock(LOCK_NAME, owner, LOCK_TTL_SECONDS):
-        raise LockLostError("sync lock was taken over by another run")
+    sel = select_chats(await source.list_chats(), settings, only)
+    chats, result.unmatched, result.excluded = sel.chats, sel.unmatched, sel.excluded
+    for name in result.unmatched:
+        log.warning("SYNC_CHATS entry %r not found among your dialogs", name)
+    for chat_id, reason in result.excluded:
+        log.debug("chat %s excluded (%s)", chat_id, reason)
+    log.info("sync started: %d chats (%d excluded)", len(chats), len(result.excluded))
+    for chat in chats:
+        db.upsert_chat(chat.id, chat.kind, chat.title, chat.username)
+        result.chats.append(await _sync_chat(db, source, settings, chat, now, owner))
+        renew_lock(db, owner)
+    log.info("sync finished: %d new messages, %d errors",
+             result.total_new, len(result.errors))
+    return result
 
 
 async def _sync_chat(
@@ -205,7 +229,7 @@ async def _sync_chat(
             if len(batch) >= BATCH_SIZE:
                 res.new_messages += db.save_batch(chat.id, batch)
                 batch = []
-                _renew(db, owner)
+                renew_lock(db, owner)
         if batch:
             res.new_messages += db.save_batch(chat.id, batch)
         # Creates the cursor at the anchor if the backfill window was empty;

@@ -305,6 +305,25 @@ class Database:
                 ),
             )
 
+    def get_summary(self, chat_id: int, day: str) -> DailySummary | None:
+        rows = self._summaries("WHERE chat_id = ? AND day = ?", [chat_id, day])
+        return rows[0] if rows else None
+
+    def mark_final(self, chat_id: int, day: str, covered_max_message_id: int) -> bool:
+        """Turn a draft into a final summary WITHOUT re-summarizing.
+
+        Only applies if the draft already covers every message of that day,
+        so no LLM call is needed. Returns True if a row was updated.
+        """
+        with self.transaction() as c:
+            cur = c.execute(
+                """UPDATE daily_summaries SET is_final = 1, updated_at = ?
+                   WHERE chat_id = ? AND day = ? AND is_final = 0
+                     AND covered_max_message_id >= ?""",
+                (_now_iso(), chat_id, day, covered_max_message_id),
+            )
+            return cur.rowcount == 1
+
     def get_summaries(
         self,
         chat_id: int | None = None,
@@ -312,7 +331,8 @@ class Database:
         day_to: str | None = None,
         include_empty: bool = False,
     ) -> list[DailySummary]:
-        clauses, params = [], []
+        clauses: list[str] = []
+        params: list = []
         if chat_id is not None:
             clauses.append("chat_id = ?")
             params.append(chat_id)
@@ -325,6 +345,9 @@ class Database:
         if not include_empty:
             clauses.append("is_empty = 0")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        return self._summaries(where, params)
+
+    def _summaries(self, where: str, params: list) -> list[DailySummary]:
         rows = self.conn.execute(
             f"SELECT * FROM daily_summaries {where} ORDER BY day, chat_id", params
         ).fetchall()

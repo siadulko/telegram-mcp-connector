@@ -52,6 +52,8 @@ def _int(name: str, default: int) -> int:
 
 
 SUPPORTED_KINDS = ("dm", "bot", "group", "supergroup", "channel")
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_KINDS = ("dm", "group", "supergroup")
 
 
@@ -88,6 +90,7 @@ class Settings:
     summary_timezone: ZoneInfo = field(default_factory=lambda: ZoneInfo("UTC"))
 
     log_level: str = "INFO"
+    anthropic_effort: str = "medium"
 
     def require_telegram(self) -> None:
         missing = [
@@ -136,6 +139,10 @@ def load_settings(env_file: str | os.PathLike[str] | None = ".env") -> Settings:
     if backfill < 0:
         raise ConfigError("INITIAL_BACKFILL_DAYS must be >= 0")
 
+    effort = (os.getenv("ANTHROPIC_EFFORT", "").strip() or "medium").lower()
+    if effort not in EFFORT_LEVELS:
+        raise ConfigError(f"ANTHROPIC_EFFORT must be one of {EFFORT_LEVELS}, got {effort!r}")
+
     kinds = tuple(k.lower() for k in _list("SYNC_KINDS")) or DEFAULT_KINDS
     unknown = set(kinds) - set(SUPPORTED_KINDS)
     if unknown:
@@ -149,7 +156,8 @@ def load_settings(env_file: str | os.PathLike[str] | None = ".env") -> Settings:
         tg_phone=Secret(os.getenv("TG_PHONE", "").strip()),
         tg_session_path=Path(os.getenv("TG_SESSION_PATH", "data/telegram.session")),
         anthropic_api_key=Secret(os.getenv("ANTHROPIC_API_KEY", "").strip()),
-        anthropic_model=os.getenv("ANTHROPIC_MODEL", "").strip() or "claude-sonnet-5-5",
+        anthropic_model=os.getenv("ANTHROPIC_MODEL", "").strip() or DEFAULT_MODEL,
+        anthropic_effort=effort,
         db_path=Path(os.getenv("DB_PATH", "data/connector.db")),
         sync_chats=_list("SYNC_CHATS"),
         sync_kinds=kinds,

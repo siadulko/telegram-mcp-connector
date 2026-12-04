@@ -8,8 +8,10 @@ import sys
 
 from .config import ConfigError, Settings, load_settings
 from .db import Database
-from .ingest import sync_once
+from .llm import ClaudeSummarizer, render_summary
 from .logging_setup import setup_logging
+from .pipeline import PipelineResult, run_pipeline
+from .summarize import SummarizeResult
 from .telegram import (
     NotAuthorizedError,
     TelethonSource,
@@ -25,7 +27,7 @@ def _check_config(s: Settings, _args: argparse.Namespace) -> int:
     print(f"TG_PHONE:           {'set' if s.tg_phone else 'not set'}")
     print(f"TG_SESSION_PATH:    {s.tg_session_path}")
     print(f"ANTHROPIC_API_KEY:  {'set' if s.anthropic_api_key else 'MISSING'}")
-    print(f"ANTHROPIC_MODEL:    {s.anthropic_model}")
+    print(f"ANTHROPIC_MODEL:    {s.anthropic_model} (effort {s.anthropic_effort})")
     print(f"DB_PATH:            {s.db_path}")
     print(f"SYNC_CHATS:         {s.sync_chats or 'all dialogs of SYNC_KINDS'}")
     print(f"SYNC_KINDS:         {', '.join(s.sync_kinds)}")
@@ -59,35 +61,114 @@ def _list_chats(s: Settings, args: argparse.Namespace) -> int:
     return asyncio.run(_list_chats_async(s, args.limit))
 
 
-async def _sync_async(s: Settings, only: list[int] | None) -> int:
-    client = await connect_authorized(s)
-    db = Database(s.db_path)
-    try:
-        result = await sync_once(db, TelethonSource(client, s.summary_timezone), s, only=only)
-    finally:
-        db.close()
-        await client.disconnect()
+def _make_summarizer(s: Settings) -> ClaudeSummarizer | None:
+    if not s.anthropic_api_key:
+        return None
+    import anthropic
 
-    if result.status == "already_running":
-        print(f"Sync is already running ({result.lock_holder}); nothing done.")
+    client = anthropic.AsyncAnthropic(api_key=s.anthropic_api_key.get())
+    return ClaudeSummarizer(client, s.anthropic_model, s.anthropic_effort)
+
+
+def _print_sync(result: PipelineResult) -> int:
+    r = result.sync
+    if r is None:
         return 0
-    for name in result.unmatched:
+    for name in r.unmatched:
         print(f"warning: SYNC_CHATS entry {name!r} not found")
     print(f"{'CHAT ID':>16}  {'NEW':>5}  {'CURSOR':>8}  TITLE")
-    for c in result.chats:
+    for c in r.chats:
         note = " [first sync]" if c.first_sync else ""
         note += f" ERROR: {c.error}" if c.error else ""
         print(f"{c.chat_id:>16}  {c.new_messages:>5}  {c.cursor or '-':>8}  {c.title}{note}")
-    print(f"\n{len(result.chats)} chats, {result.total_new} new messages, "
-          f"{len(result.errors)} errors")
-    if result.excluded:
-        reasons = sorted({reason for _, reason in result.excluded})
-        print(f"{len(result.excluded)} chats always excluded: {', '.join(reasons)}")
-    return 1 if result.errors else 0
+    print(f"\n{len(r.chats)} chats, {r.total_new} new messages, {len(r.errors)} errors")
+    if r.excluded:
+        reasons = sorted({reason for _, reason in r.excluded})
+        print(f"{len(r.excluded)} chats always excluded: {', '.join(reasons)}")
+    return 1 if r.errors else 0
+
+
+def _print_summaries(r: SummarizeResult | None) -> int:
+    if r is None:
+        return 0
+    print("\nSummaries:")
+    for o in r.outcomes:
+        if o.action == "skipped_today":
+            continue
+        detail = f" ({o.detail})" if o.detail else ""
+        print(f"  {o.day}  chat {o.chat_id}: {o.action}{detail}")
+    skipped = r.count("skipped_today")
+    if skipped:
+        print(f"  {skipped} chat(s) with messages today: not summarized yet "
+              "(day not over; use --include-today)")
+    u = r.usage
+    print(f"  LLM calls: {u.calls}  tokens in/out: {u.input_tokens}/{u.output_tokens}  "
+          f"cache read: {u.cache_read_tokens}")
+    return 1 if r.errors else 0
+
+
+async def _sync_async(s: Settings, args: argparse.Namespace) -> int:
+    summarizer = None if args.no_summarize else _make_summarizer(s)
+    if not args.no_summarize and summarizer is None:
+        print("note: ANTHROPIC_API_KEY not set, fetching messages only", file=sys.stderr)
+    client = await connect_authorized(s)
+    db = Database(s.db_path)
+    try:
+        result = await run_pipeline(
+            db, TelethonSource(client, s.summary_timezone), summarizer, s,
+            include_today=args.include_today, only=args.chat or None,
+        )
+    finally:
+        db.close()
+        await client.disconnect()
+    if result.status == "already_running":
+        print(f"Sync is already running ({result.lock_holder}); nothing done.")
+        return 0
+    return max(_print_sync(result), _print_summaries(result.summaries))
 
 
 def _sync(s: Settings, args: argparse.Namespace) -> int:
-    return asyncio.run(_sync_async(s, args.chat or None))
+    return asyncio.run(_sync_async(s, args))
+
+
+async def _summarize_async(s: Settings, args: argparse.Namespace) -> int:
+    s.require_anthropic()
+    db = Database(s.db_path)
+    try:
+        result = await run_pipeline(
+            db, None, _make_summarizer(s), s,
+            include_today=args.include_today, only=args.chat or None,
+        )
+    finally:
+        db.close()
+    if result.status == "already_running":
+        print(f"Sync is already running ({result.lock_holder}); nothing done.")
+        return 0
+    return _print_summaries(result.summaries)
+
+
+def _summarize(s: Settings, args: argparse.Namespace) -> int:
+    return asyncio.run(_summarize_async(s, args))
+
+
+def _summaries(s: Settings, args: argparse.Namespace) -> int:
+    db = Database(s.db_path)
+    try:
+        rows = db.get_summaries(chat_id=args.chat, day_from=args.date_from,
+                                day_to=args.date_to, include_empty=args.all)
+        titles = {r["chat_id"]: r["title"] for r in db.sync_overview()}
+    finally:
+        db.close()
+    if not rows:
+        print("No summaries yet. Run `tg-connector sync` (or `summarize`).")
+        return 0
+    for r in rows:
+        state = "final" if r.is_final else "draft"
+        print(f"=== {r.day} | {titles.get(r.chat_id, r.chat_id)} | {state}, "
+              f"{r.message_count} msgs, {r.model} ===")
+        print("(nothing work-related)" if r.is_empty else render_summary(r.summary_json))
+        print()
+    return 0
 
 
 def _status(s: Settings, _args: argparse.Namespace) -> int:
@@ -116,9 +197,21 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("login", help="one-time interactive Telegram login")
     p_list = sub.add_parser("list-chats", help="list your Telegram dialogs")
     p_list.add_argument("--limit", type=int, default=None, help="max dialogs to show")
-    p_sync = sub.add_parser("sync", help="fetch new messages into the local DB (no LLM)")
+    p_sync = sub.add_parser("sync", help="fetch new messages, then summarize finished days")
     p_sync.add_argument("--chat", type=int, action="append",
                         help="limit to this chat id (repeatable)")
+    p_sync.add_argument("--include-today", action="store_true",
+                        help="also make a draft summary of today (extra LLM calls)")
+    p_sync.add_argument("--no-summarize", action="store_true",
+                        help="fetch messages only, no LLM calls")
+    p_sum = sub.add_parser("summarize", help="summarize already-stored messages (no Telegram)")
+    p_sum.add_argument("--chat", type=int, action="append")
+    p_sum.add_argument("--include-today", action="store_true")
+    p_show = sub.add_parser("summaries", help="print stored daily summaries")
+    p_show.add_argument("--chat", type=int)
+    p_show.add_argument("--from", dest="date_from", help="YYYY-MM-DD")
+    p_show.add_argument("--to", dest="date_to", help="YYYY-MM-DD")
+    p_show.add_argument("--all", action="store_true", help="include days with no work content")
     sub.add_parser("status", help="show per-chat cursors and stored message counts")
     args = parser.parse_args(argv)
 
@@ -127,6 +220,8 @@ def main(argv: list[str] | None = None) -> int:
         "login": _login,
         "list-chats": _list_chats,
         "sync": _sync,
+        "summarize": _summarize,
+        "summaries": _summaries,
         "status": _status,
     }
     try:
