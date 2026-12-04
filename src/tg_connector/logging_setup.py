@@ -1,0 +1,23 @@
+"""Logging to stderr only.
+
+The MCP stdio transport owns stdout: anything else printed there corrupts the
+protocol stream. So every log line goes to stderr.
+"""
+
+from __future__ import annotations
+
+import logging
+import sys
+
+
+def setup_logging(level: str = "INFO") -> None:
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s", "%H:%M:%S")
+    )
+    root = logging.getLogger()
+    root.handlers[:] = [handler]
+    root.setLevel(level)
+    # Telethon is chatty at INFO; keep it quiet unless we're debugging.
+    if level != "DEBUG":
+        logging.getLogger("telethon").setLevel(logging.WARNING)

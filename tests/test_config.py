@@ -1,0 +1,63 @@
+import pytest
+
+from tg_connector.config import ConfigError, Secret, load_settings
+
+ENV_KEYS = [
+    "TG_API_ID", "TG_API_HASH", "TG_PHONE", "TG_SESSION_PATH", "ANTHROPIC_API_KEY",
+    "ANTHROPIC_MODEL", "DB_PATH", "SYNC_CHATS", "SYNC_INTERVAL_SECONDS",
+    "INITIAL_BACKFILL_DAYS", "SUMMARY_TIMEZONE", "LOG_LEVEL",
+]
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    for key in ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+
+
+def test_secret_is_hidden():
+    s = Secret("super-secret")
+    assert "super-secret" not in repr(s)
+    assert "super-secret" not in str(s)
+    assert s.get() == "super-secret"
+
+
+def test_defaults_without_env():
+    s = load_settings(env_file=None)
+    assert s.tg_api_id is None
+    assert s.sync_interval_seconds == 900
+    assert s.summary_timezone.key == "UTC"
+    with pytest.raises(ConfigError):
+        s.require_telegram()
+    with pytest.raises(ConfigError):
+        s.require_anthropic()
+
+
+def test_settings_repr_does_not_leak(monkeypatch):
+    monkeypatch.setenv("TG_API_ID", "123")
+    monkeypatch.setenv("TG_API_HASH", "hash-value-xyz")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-leak-me")
+    s = load_settings(env_file=None)
+    s.require_telegram()
+    s.require_anthropic()
+    text = repr(s)
+    assert "hash-value-xyz" not in text
+    assert "sk-ant-leak-me" not in text
+
+
+def test_parses_lists_and_timezone(monkeypatch):
+    monkeypatch.setenv("SYNC_CHATS", " @team, -100123 ,,")
+    monkeypatch.setenv("SUMMARY_TIMEZONE", "Europe/Kyiv")
+    s = load_settings(env_file=None)
+    assert s.sync_chats == ["@team", "-100123"]
+    assert s.summary_timezone.key == "Europe/Kyiv"
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [("TG_API_ID", "abc"), ("SYNC_INTERVAL_SECONDS", "-1"), ("SUMMARY_TIMEZONE", "Mars/Base")],
+)
+def test_invalid_values(monkeypatch, key, value):
+    monkeypatch.setenv(key, value)
+    with pytest.raises(ConfigError):
+        load_settings(env_file=None)
