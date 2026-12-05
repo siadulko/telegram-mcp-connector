@@ -39,6 +39,14 @@ step() {
   step "4. Integrity check: duplicates, and cursors vs newest message on Telegram" verify
   step "5. Stored state per chat" status
   step "6. The daily summaries" summaries --all
+  echo
+  echo "================================================================"
+  echo "7. Readable copy: Markdown files written after every sync"
+  echo "\$ find data/demo/summaries -name '*.md' && cat data/demo/summaries/index.md"
+  echo "----------------------------------------------------------------"
+  find data/demo/summaries -name '*.md' | sort
+  echo
+  cat data/demo/summaries/index.md
 } 2>&1 | tee "$LOG"
 
 echo

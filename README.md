@@ -362,37 +362,35 @@ runs → 0 calls.
 
 ## Example output
 
-Two real summaries from the [demo run](#demo) (participant names replaced;
-the demo used `claude-opus-5-5`, set in `.env`),
-as they appear in the Markdown export. 11 and 8 messages in, a few lines out;
-acknowledgements and small talk were dropped by the noise filter and the model.
+Two real summaries from the [demo run](#demo) (default model `claude-haiku-5-5`;
+participant names replaced), as they appear in the Markdown export. 11 and 8
+messages in, a few lines out; acknowledgements and small talk were dropped by
+the noise filter and the model.
 
 <details open>
 <summary><code>data/summaries/2026-12-04/проєкт-впровадження-нової-crm.md</code></summary>
 
 #### Проєкт: впровадження нової CRM — 2026-12-04
 
-_final · 11 messages · model: claude-opus-5-5_
+_final · 11 messages · model: claude-haiku-5-5_
 
-**Пілот CRM з 15 січня для відділу продажів; міграцію веде Олена**
+**Пілот CRM з 15 січня для продажів; Олена веде міграцію бази**
 
 ##### Topics
-- **Підсумок дзвінка з постачальником CRM**: Пілот нової CRM стартує 15 січня, лише для відділу продажів. Наступний дзвінок з постачальником — у вівторок о 14:00.
-- **Міграція клієнтської бази**: Міграцію бере на себе Олена Коваль, ІТ допоможе з вивантаженням. Ризик: у старій базі близько 3 000 дублікатів клієнтів, їх треба почистити до міграції.
-- **Проблеми з інвойсами**: Олена помітила, що частина інвойсів має невірну валюту або некоректний курс; подальших дій не обговорювали.
+- **Пілот нової CRM**: Після дзвінка з постачальником CRM вирішено запустити пілот з 15 січня лише для відділу продажів. Наступний дзвінок з постачальником у вівторок о 14:00.
+- **Міграція клієнтської бази**: Міграцію веде Олена Коваль, ІТ допоможе з вивантаженням даних. У старій базі приблизно 3 000 дублікатів клієнтів, їх треба очистити до міграції.
+- **Невірна валюта в інвойсах**: Частина інвойсів має неправильну валюту або неадекватний курс. Причину і спосіб виправлення в чаті не обговорено.
 
 ##### Decisions
-- Запуск пілоту CRM з 15 січня, тільки для відділу продажів
-- Олена Коваль відповідає за міграцію клієнтської бази, ІТ допомагає з вивантаженням
+- Запуск пілоту CRM з 15 січня, лише для відділу продажів
 
 ##### Action items
-- [ ] **Олена Коваль**: Провести міграцію клієнтської бази в нову CRM (з допомогою ІТ у вивантаженні) _(due до 15 січня)_
-- [ ] Почистити ~3 000 дублікатів клієнтів у старій базі перед міграцією _(due до міграції)_
-- [ ] **ІТ**: Допомогти з вивантаженням даних зі старої бази
+- [ ] **Олена Коваль**: Провести міграцію клієнтської бази в CRM
+- [ ] **Олена Коваль**: Очистити приблизно 3 000 дублікатів клієнтів у старій базі до міграції _(due до міграції)_
+- [ ] Вивантажити дані зі старої бази для міграції (ІТ)
 
 ##### Open questions
-- Хто чистить дублікати в старій базі і як саме?
-- Чому частина інвойсів має невірну валюту або некоректний курс, і хто це виправляє?
+- Як виправити невірну валюту та курс в інвойсах?
 
 Participants: Олена Коваль, Андрій Мельник
 
@@ -403,15 +401,15 @@ Participants: Олена Коваль, Андрій Мельник
 
 #### Офіс — загальне» (переважно шум) — 2026-12-04
 
-_final · 8 messages · model: claude-opus-5-5_
+_final · 8 messages · model: claude-haiku-5-5_
 
-**Офіс з понеділка працює з 9:00 до 18:00**
+**Оголошено робочий графік офісу: з понеділка з 9:00 до 18:00**
 
 ##### Topics
-- **Графік роботи офісу**: Олена Коваль повідомила, що з понеділка офіс працює з 9:00 до 18:00; раніше охорона не відкриває.
+- **Графік роботи офісу**: Олена Коваль повідомила, що з понеділка офіс працює з 9:00 до 18:00, оскільки охорона раніше не відкриває. Інше в чаті було переважно особистим і не стосувалося роботи.
 
 ##### Decisions
-- З понеділка офіс відкритий з 9:00 до 18:00, раніше охорона не відкриває
+- З понеділка офіс працює з 9:00 до 18:00
 
 Participants: Олена Коваль, Андрій Мельник
 
@@ -508,7 +506,9 @@ sqlite3 data/connector.db "SELECT day, json_extract(summary_json,'$.headline') F
 | **Summaries stored, not computed on request** | Asking Claude about yesterday is free and instant; each day is paid for once. | Today's summary is a draft until the day ends. |
 | **Today only on request** | Avoids paying again for every sync during the day. | You must ask for `include_today` to see today. |
 | **One request per chat-day, fail if too big** | Simple, and a summary is never silently incomplete. | Extremely busy days need a manual fix ([limitation](#very-busy-days-are-not-summarized-no-silent-truncation)). |
-| **Default model `claude-haiku-5-5`** | A daily summary is a short, structured task over a few dozen pre-filtered messages; Haiku 5.5 handles it, supports the same structured output and effort settings, and costs $0.10 / $0.50 per million tokens in / out, about 40x less than Opus 5.5 ($4 / $20) and 20x less than Sonnet 5.5 ($2 / $10). | Quality vs cost: on long, tangled days a stronger model catches more nuance (implicit decisions, who owns what, mixed languages), and Haiku has no server-side refusal fallback (a declined day is reported and retried next run; Opus / Sonnet requests re-route automatically). To switch, set `ANTHROPIC_MODEL=claude-sonnet-5-5` (or `claude-opus-5-5`) in `.env`, optionally `ANTHROPIC_EFFORT=high`. Existing summaries are kept; the new model is used for days summarized from then on. |
+| **Default model `claude-haiku-5-5`** | A daily summary is a short, structured task over a few dozen pre-filtered messages; Haiku 5.5 handles it, supports the same structured output and effort settings, and costs $0.10 / $0.50 per million tokens in / out, about 40x less than Opus 5.5 ($4 / $20) and 20x less than Sonnet 5.5 ($2 / $10). | Quality vs cost: on long, tangled days a stronger model catches more nuance (implicit decisions, who owns what, mixed languages), Haiku follows instructions a little less strictly (in testing it once wrote a
+Ukrainian chat's headline in English; the prompt now requires the chat's language
+for every field), and Haiku has no server-side refusal fallback (a declined day is reported and retried next run; Opus / Sonnet requests re-route automatically). To switch, set `ANTHROPIC_MODEL=claude-sonnet-5-5` (or `claude-opus-5-5`) in `.env`, optionally `ANTHROPIC_EFFORT=high`. Existing summaries are kept; the new model is used for days summarized from then on. |
 | **Structured JSON output** (schema) | Consistent sections, easy to render and query. | Slightly less free-form than prose. |
 | **SQLite** | Zero setup, one readable file, transactions. | Single machine; fine for a personal account. |
 | **First sync limited to `INITIAL_BACKFILL_DAYS`** | Predictable first-run time and cost. | Older history isn't summarized (can be raised before the first sync). |
@@ -517,13 +517,14 @@ sqlite3 data/connector.db "SELECT day, json_extract(summary_json,'$.headline') F
 
 ## Demo
 
-[`demo/demo-run-2026-12-05_2256.log`](demo/demo-run-2026-12-05_2256.log) is a real
-end-to-end run on three chats (two work groups and one DM) with a fresh database:
+[`demo/demo-run-2026-12-05_2334.log`](demo/demo-run-2026-12-05_2334.log) is a real
+end-to-end run on three chats (two work groups and one DM) with a fresh database
+and the default model `claude-haiku-5-5`:
 
-1. first sync: 30 messages fetched, 5 summaries, 5 LLM calls;
-2. second and third sync right after: **0 new messages, 0 LLM calls**;
+1. first sync: 30 messages fetched, 5 summaries, 5 LLM calls, 5 Markdown files written;
+2. second and third sync right after: **0 new messages, 0 LLM calls, 0 files rewritten**;
 3. `verify`: no duplicate messages or summaries, every cursor equals Telegram's newest id;
-4. `status` and the summaries themselves.
+4. `status`, the summaries themselves, and the generated `index.md`.
 
 Reproduce it (uses a separate `data/demo/demo.db`, your main database is not touched):
 

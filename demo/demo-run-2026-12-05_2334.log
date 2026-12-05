@@ -1,0 +1,191 @@
+Telegram MCP connector - end-to-end demo
+Run at: 2026-12-05 23:34 EET   database: data/demo/demo.db (fresh)
+
+================================================================
+0. Configuration (secret values are never printed)
+$ tg-connector check-config
+----------------------------------------------------------------
+TG_API_ID:          set
+TG_API_HASH:        set
+TG_PHONE:           set
+TG_SESSION_PATH:    data/telegram.session
+ANTHROPIC_API_KEY:  set
+ANTHROPIC_MODEL:    claude-haiku-5-5 (effort medium)
+DB_PATH:            data/demo/demo.db
+SYNC_CHATS:         ['-5474805559', '-5215931321', '100000001']
+SYNC_KINDS:         dm, group, supergroup
+SYNC_DAILY_AT:      09:00 (once a day)
+INITIAL_BACKFILL:   3 days
+SUMMARY_TIMEZONE:   Europe/Kyiv
+
+================================================================
+1. FIRST sync from an empty database (+ draft summaries for today)
+$ tg-connector sync --include-today
+----------------------------------------------------------------
+23:34:27 INFO    tg_connector.ingest: sync started: 3 chats (3 excluded)
+23:34:27 INFO    tg_connector.ingest: chat -5474805559: +16 messages (cursor=68918, first sync)
+23:34:27 INFO    tg_connector.ingest: chat -5215931321: +12 messages (cursor=68922, first sync)
+23:34:28 INFO    tg_connector.ingest: chat 100000001: +2 messages (cursor=68924, first sync)
+23:34:28 INFO    tg_connector.ingest: sync finished: 30 new messages, 0 errors
+23:34:33 INFO    tg_connector.llm: summarized 2026-12-04: in=386 out=860 cache_read=0 (model claude-haiku-5-5)
+23:34:36 INFO    tg_connector.llm: summarized 2026-12-05: in=183 out=336 cache_read=1309 (model claude-haiku-5-5)
+23:34:39 INFO    tg_connector.llm: summarized 2026-12-04: in=200 out=485 cache_read=1309 (model claude-haiku-5-5)
+23:34:40 INFO    tg_connector.llm: summarized 2026-12-05: in=107 out=88 cache_read=1309 (model claude-haiku-5-5)
+23:34:42 INFO    tg_connector.llm: summarized 2026-12-05: in=97 out=81 cache_read=1309 (model claude-haiku-5-5)
+23:34:42 INFO    tg_connector.summarize: summaries: 2 new, 3 drafts, 0 finalized free, 0 empty free, 0 errors, 5 LLM calls
+         CHAT ID    NEW    CURSOR  TITLE
+     -5474805559     16     68918  Проєкт: впровадження нової CRM [first sync]
+     -5215931321     12     68922  Офіс — загальне» (переважно шум) [first sync]
+       100000001      2     68924  DM: friend [first sync]
+
+3 chats, 30 new messages, 0 errors
+3 chats always excluded: Telegram service account, bank: PrivatBank, bank: monobank
+
+Summaries:
+  2026-12-04  chat -5474805559: summarized (8 kept / 3 noise)
+  2026-12-05  chat -5474805559: draft (3 kept / 2 noise)
+  2026-12-04  chat -5215931321: summarized (5 kept / 3 noise)
+  2026-12-05  chat -5215931321: draft (2 kept / 2 noise)
+  2026-12-05  chat 100000001: draft (1 kept / 1 noise)
+  LLM calls: 5  tokens in/out: 973/1850  cache read: 5236
+
+Markdown: 5 summary files in data/demo/summaries/ (6 updated, 0 removed); open data/demo/summaries/index.md
+
+================================================================
+2. SECOND sync immediately: expect 0 new messages and 0 LLM calls
+$ tg-connector sync --include-today
+----------------------------------------------------------------
+23:34:44 INFO    tg_connector.ingest: sync started: 3 chats (3 excluded)
+23:34:44 INFO    tg_connector.ingest: chat -5474805559: +0 messages (cursor=68918)
+23:34:44 INFO    tg_connector.ingest: chat -5215931321: +0 messages (cursor=68922)
+23:34:44 INFO    tg_connector.ingest: chat 100000001: +0 messages (cursor=68924)
+23:34:44 INFO    tg_connector.ingest: sync finished: 0 new messages, 0 errors
+23:34:44 INFO    tg_connector.summarize: summaries: 0 new, 0 drafts, 0 finalized free, 0 empty free, 0 errors, 0 LLM calls
+         CHAT ID    NEW    CURSOR  TITLE
+     -5474805559      0     68918  Проєкт: впровадження нової CRM
+     -5215931321      0     68922  Офіс — загальне» (переважно шум)
+       100000001      0     68924  DM: friend
+
+3 chats, 0 new messages, 0 errors
+3 chats always excluded: Telegram service account, bank: PrivatBank, bank: monobank
+
+Summaries:
+  LLM calls: 0  tokens in/out: 0/0  cache read: 0
+
+Markdown: 5 summary files in data/demo/summaries/ (0 updated, 0 removed); open data/demo/summaries/index.md
+
+================================================================
+3. THIRD sync, to be sure: still 0 / 0
+$ tg-connector sync --include-today
+----------------------------------------------------------------
+23:34:46 INFO    tg_connector.ingest: sync started: 3 chats (3 excluded)
+23:34:46 INFO    tg_connector.ingest: chat -5474805559: +0 messages (cursor=68918)
+23:34:46 INFO    tg_connector.ingest: chat -5215931321: +0 messages (cursor=68922)
+23:34:46 INFO    tg_connector.ingest: chat 100000001: +0 messages (cursor=68924)
+23:34:46 INFO    tg_connector.ingest: sync finished: 0 new messages, 0 errors
+23:34:46 INFO    tg_connector.summarize: summaries: 0 new, 0 drafts, 0 finalized free, 0 empty free, 0 errors, 0 LLM calls
+         CHAT ID    NEW    CURSOR  TITLE
+     -5474805559      0     68918  Проєкт: впровадження нової CRM
+     -5215931321      0     68922  Офіс — загальне» (переважно шум)
+       100000001      0     68924  DM: friend
+
+3 chats, 0 new messages, 0 errors
+3 chats always excluded: Telegram service account, bank: PrivatBank, bank: monobank
+
+Summaries:
+  LLM calls: 0  tokens in/out: 0/0  cache read: 0
+
+Markdown: 5 summary files in data/demo/summaries/ (0 updated, 0 removed); open data/demo/summaries/index.md
+
+================================================================
+4. Integrity check: duplicates, and cursors vs newest message on Telegram
+$ tg-connector verify
+----------------------------------------------------------------
+stored messages:        30
+stored summaries:       5
+duplicate messages:     0
+duplicate summaries:    0
+cursor behind data:     none
+
+newest message on Telegram vs our cursor:
+         100000001  telegram=68924    cursor=68924    up to date  DM: friend
+       -5215931321  telegram=68922    cursor=68922    up to date  Офіс — загальне» (переважно шум)
+       -5474805559  telegram=68918    cursor=68918    up to date  Проєкт: впровадження нової CRM
+
+RESULT: OK - no duplicates, nothing skipped
+
+================================================================
+5. Stored state per chat
+$ tg-connector status
+----------------------------------------------------------------
+         CHAT ID  KIND        STORED    CURSOR  LAST SYNC (UTC)      TITLE
+       100000001  dm               2     68924  2026-12-05 21:34:46  DM: friend
+     -5215931321  group           12     68922  2026-12-05 21:34:46  Офіс — загальне» (переважно шум)
+     -5474805559  group           16     68918  2026-12-05 21:34:46  Проєкт: впровадження нової CRM
+
+3 chats, 30 messages stored
+
+================================================================
+6. The daily summaries
+$ tg-connector summaries --all
+----------------------------------------------------------------
+=== 2026-12-04 | Проєкт: впровадження нової CRM | final, 11 msgs, claude-haiku-5-5 ===
+Пілот CRM з 15 січня для продажів; Анастасія веде міграцію бази
+- **Пілот нової CRM**: Після дзвінка з постачальником CRM вирішено запустити пілот з 15 січня лише для відділу продажів. Наступний дзвінок з постачальником у вівторок о 14:00.
+- **Міграція клієнтської бази**: Міграцію веде Анастасія Дулько, ІТ допоможе з вивантаженням даних. У старій базі приблизно 3 000 дублікатів клієнтів, їх треба очистити до міграції.
+- **Невірна валюта в інвойсах**: Частина інвойсів має неправильну валюту або неадекватний курс. Причину і спосіб виправлення в чаті не обговорено.
+Decisions:
+  - Запуск пілоту CRM з 15 січня, лише для відділу продажів
+Action items:
+  - Анастасия Дулько: Провести міграцію клієнтської бази в CRM
+  - Анастасия Дулько: Очистити приблизно 3 000 дублікатів клієнтів у старій базі до міграції (due до міграції)
+  - Вивантажити дані зі старої бази для міграції (ІТ)
+Open questions:
+  - Як виправити невірну валюту та курс в інвойсах?
+Participants: Анастасия Дулько, Serhii
+
+=== 2026-12-04 | Офіс — загальне» (переважно шум) | final, 8 msgs, claude-haiku-5-5 ===
+Оголошено робочий графік офісу: з понеділка з 9:00 до 18:00
+- **Графік роботи офісу**: Анастасія Дулько повідомила, що з понеділка офіс працює з 9:00 до 18:00, оскільки охорона раніше не відкриває. Інше в чаті було переважно особистим і не стосувалося роботи.
+Decisions:
+  - З понеділка офіс працює з 9:00 до 18:00
+Participants: Анастасия Дулько, Serhii
+
+=== 2026-12-05 | Проєкт: впровадження нової CRM | draft, 5 msgs, claude-haiku-5-5 ===
+Пропозиція CRM від постачальника вища за бюджет на 20%; Анастасія шукає знижку
+- **Комерційна пропозиція CRM**: Постачальник надіслав пропозицію: 12 євро за користувача на місяць. Це на 20% вище за бюджет. Анастасія Дулько спробує домовитися про знижку за річну оплату.
+- **Чистка дублікатів у базі**: Анастасія Дулько почала чистку дублікатів; видалено 800 записів.
+Action items:
+  - Анастасия Дулько: Домовитися з постачальником про знижку за річну оплату
+Open questions:
+  - Чи погодить постачальник знижку за річну оплату і чи вписується це в бюджет
+Participants: Serhii, Анастасия Дулько
+
+=== 2026-12-05 | Офіс — загальне» (переважно шум) | draft, 4 msgs, claude-haiku-5-5 ===
+(nothing work-related)
+
+=== 2026-12-05 | DM: friend | draft, 2 msgs, claude-haiku-5-5 ===
+(nothing work-related)
+
+
+================================================================
+7. Readable copy: Markdown files written after every sync
+$ find data/demo/summaries -name '*.md' && cat data/demo/summaries/index.md
+----------------------------------------------------------------
+data/demo/summaries/2026-12-04/офіс-загальне-переважно-шум.md
+data/demo/summaries/2026-12-04/проєкт-впровадження-нової-crm.md
+data/demo/summaries/2026-12-05/dm-friend.md
+data/demo/summaries/2026-12-05/офіс-загальне-переважно-шум.md
+data/demo/summaries/2026-12-05/проєкт-впровадження-нової-crm.md
+data/demo/summaries/index.md
+
+# Telegram daily summaries
+
+## 2026-12-05
+- [DM: friend](2026-12-05/dm-friend.md) (draft): nothing work-related
+- [Офіс — загальне» (переважно шум)](2026-12-05/офіс-загальне-переважно-шум.md) (draft): nothing work-related
+- [Проєкт: впровадження нової CRM](2026-12-05/проєкт-впровадження-нової-crm.md) (draft): Пропозиція CRM від постачальника вища за бюджет на 20%; Анастасія шукає знижку
+
+## 2026-12-04
+- [Офіс — загальне» (переважно шум)](2026-12-04/офіс-загальне-переважно-шум.md): Оголошено робочий графік офісу: з понеділка з 9:00 до 18:00
+- [Проєкт: впровадження нової CRM](2026-12-04/проєкт-впровадження-нової-crm.md): Пілот CRM з 15 січня для продажів; Анастасія веде міграцію бази
