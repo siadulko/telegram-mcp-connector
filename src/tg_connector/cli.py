@@ -1,4 +1,4 @@
-"""Command-line entry point: setup, diagnostics and (later) manual sync/demo."""
+"""Command-line entry point: setup, sync, summaries, export, diagnostics, schedule."""
 
 from __future__ import annotations
 
@@ -97,6 +97,17 @@ def _print_sync(result: PipelineResult) -> int:
     return 1 if r.errors else 0
 
 
+def _print_export(result: PipelineResult) -> int:
+    if result.export_error:
+        print(f"\nMarkdown export FAILED: {result.export_error}")
+        return 1
+    e = result.export
+    if e is not None:
+        print(f"\nMarkdown: {e.files} summary files in {_show_path(e.root)}/ "
+              f"({e.written} updated, {e.removed} removed); open {_show_path(e.root)}/index.md")
+    return 0
+
+
 def _print_summaries(r: SummarizeResult | None) -> int:
     if r is None:
         return 0
@@ -133,7 +144,8 @@ async def _sync_async(s: Settings, args: argparse.Namespace) -> int:
     if result.status == "already_running":
         print(f"Sync is already running ({result.lock_holder}); nothing done.")
         return 0
-    return max(_print_sync(result), _print_summaries(result.summaries))
+    return max(_print_sync(result), _print_summaries(result.summaries),
+               _print_export(result))
 
 
 def _sync(s: Settings, args: argparse.Namespace) -> int:
@@ -153,7 +165,7 @@ async def _summarize_async(s: Settings, args: argparse.Namespace) -> int:
     if result.status == "already_running":
         print(f"Sync is already running ({result.lock_holder}); nothing done.")
         return 0
-    return _print_summaries(result.summaries)
+    return max(_print_summaries(result.summaries), _print_export(result))
 
 
 def _summarize(s: Settings, args: argparse.Namespace) -> int:
@@ -178,6 +190,19 @@ def _summaries(s: Settings, args: argparse.Namespace) -> int:
         print("(nothing work-related)" if r.is_empty else render_summary(r.summary_json))
         print()
     return 0
+
+
+def _export(s: Settings, _args: argparse.Namespace) -> int:
+    """Rebuild the Markdown files from the database (no Telegram, no LLM)."""
+    db = Database(s.db_path)
+    try:
+        result = asyncio.run(run_pipeline(db, None, None, s))
+    finally:
+        db.close()
+    if result.status == "already_running":
+        print(f"A sync is running ({result.lock_holder}); it refreshes the export when done.")
+        return 0
+    return _print_export(result)
 
 
 def _status(s: Settings, _args: argparse.Namespace) -> int:
@@ -289,6 +314,8 @@ def main(argv: list[str] | None = None) -> int:
     p_show.add_argument("--from", dest="date_from", help="YYYY-MM-DD")
     p_show.add_argument("--to", dest="date_to", help="YYYY-MM-DD")
     p_show.add_argument("--all", action="store_true", help="include days with no work content")
+    sub.add_parser("export", help="write summaries as Markdown to data/summaries (also "
+                   "done after every sync)")
     sub.add_parser("status", help="show per-chat cursors and stored message counts")
     sub.add_parser("serve", help="run the MCP server on stdio (for Claude Desktop/Code)")
     sub.add_parser("verify", help="check: no duplicates, cursors match Telegram (read-only)")
@@ -303,6 +330,7 @@ def main(argv: list[str] | None = None) -> int:
         "sync": _sync,
         "summarize": _summarize,
         "summaries": _summaries,
+        "export": _export,
         "status": _status,
         "serve": _serve,
         "verify": _verify,

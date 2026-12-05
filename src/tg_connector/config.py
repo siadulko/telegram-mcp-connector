@@ -92,6 +92,11 @@ class Settings:
     log_level: str = "INFO"
     anthropic_effort: str = "medium"
 
+    @property
+    def summaries_dir(self) -> Path:
+        """Markdown export of daily summaries, next to the database."""
+        return self.db_path.parent / "summaries"
+
     def require_telegram(self) -> None:
         missing = [
             name

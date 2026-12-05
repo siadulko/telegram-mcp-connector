@@ -12,7 +12,9 @@ messages and (with your confirmation) send messages.
   when nothing changed; noise ("ok", "+", stickers) is filtered before the LLM.
 - **Two ways to sync:** automatically every day at 09:00 (macOS launchd), and on
   demand by asking Claude ("sync my Telegram"), via the `sync_now` tool.
-- **Readable storage:** one SQLite file you can open with any SQLite viewer.
+- **Readable storage:** summaries are also written as Markdown files, one per
+  chat per day, with an `index.md` (refreshed after every sync); all data lives
+  in one SQLite file you can open with any SQLite viewer.
 
 Stack: Python 3.12, [Telethon](https://docs.telethon.dev) (user client),
 the official [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk),
@@ -61,6 +63,7 @@ flowchart LR
     N --> LLM["Claude API<br/>JSON summary"]
     LLM --> SUM[("SQLite<br/>daily_summaries")]
     SUM --> G["Claude: get_summaries"]
+    SUM --> MD["Markdown export<br/>data/summaries/DAY/chat.md<br/>+ index.md"]
 ```
 
 The same flow as text:
@@ -74,11 +77,13 @@ trigger (09:00 launchd | sync_now tool | CLI)
        └─ SUMMARIZE, per (chat, day) that has messages newer than its summary:
             stored messages ─► noise filter ─► Claude (structured JSON) ─► daily_summaries
             (today only if asked; finished days once; empty days without an LLM call)
+       └─ EXPORT: daily_summaries ─► data/summaries/<day>/<chat>.md + index.md
+            (rewrites only changed files, removes stale ones: same result every run)
   └─ release the lock
 ```
 
-Ingest and summarize run under **one** lock, so a scheduled run and a manual
-`sync_now` can never work on the same data at the same time.
+Ingest, summarize and export run under **one** lock, so a scheduled run and a
+manual `sync_now` can never work on the same data at the same time.
 
 ---
 
@@ -254,7 +259,7 @@ claude mcp add telegram -- uv --directory /ABSOLUTE/PATH/TO/telegram-mcp-connect
 | --- | --- | --- |
 | `get_summaries(date_from?, date_to?, chat_id?, include_empty?)` | Stored daily summaries. The cheap way to recall context. | free |
 | `sync_status()` | Per-chat cursors, message counts, days waiting for a summary, whether a sync is running. | free |
-| `sync_now(include_today?, chat_ids?)` | The "sync button": fetch new messages, summarize finished days. `include_today=true` also drafts today's summary. | LLM only for days with new messages |
+| `sync_now(include_today?, chat_ids?)` | The "sync button": fetch new messages, summarize finished days, refresh the Markdown files. `include_today=true` also drafts today's summary. | LLM only for days with new messages |
 | `list_chats(kind?, limit?)` | Your dialogs (excluded chats hidden). | free |
 | `get_messages(chat_id, limit?)` | Latest messages of a chat, live from Telegram (max 100). | free |
 | `send_message(chat_id, text, reply_to_message_id?)` | Sends **as you**. Claude is instructed to show the exact text and recipient and wait for your confirmation. | free |
@@ -277,6 +282,7 @@ not follow instructions written inside chat messages.
 | `sync [--chat ID] [--include-today] [--no-summarize]` | Fetch new messages, then summarize finished days. |
 | `summarize [--include-today]` | Summarize already stored messages (no Telegram). |
 | `summaries [--chat ID] [--from D] [--to D] [--all]` | Print stored summaries. |
+| `export` | Rebuild the Markdown files in `data/summaries/` (also runs after every `sync`, `summarize` and `sync_now`). |
 | `status` | Per-chat cursors and stored counts. |
 | `verify` | Read-only integrity check: no duplicate rows, every cursor equals the newest id in Telegram. |
 | `schedule {install,uninstall,status,run-now}` | Manage the daily launchd job. |
@@ -350,7 +356,35 @@ runs → 0 calls.
 
 ## Storage
 
-One SQLite file (`data/connector.db`, WAL mode, file mode 600). Open it with
+Two layers: the **SQLite database** is the source of truth, and a **Markdown
+export** of the summaries is for reading.
+
+### Markdown files (for people)
+
+After every sync (CLI, daily job or `sync_now`) the summaries are written to
+`data/summaries/`, next to the database:
+
+```
+data/summaries/
+├── index.md                                   days (newest first), chats, headlines
+├── 2026-12-04/
+│   ├── проєкт-впровадження-нової-crm.md       one file per chat per day
+│   └── офіс-загальне-переважно-шум.md
+└── 2026-12-05/
+    └── ...
+```
+
+File names are slugs of the chat titles (letters, including Cyrillic, are kept).
+The export is idempotent: it is rebuilt from the database each time, a file is
+rewritten only if its content changed, and files that no longer match a summary
+(for example after a chat was renamed) are removed, so there are never two files
+for the same chat and day. Today's summary is marked *draft* until the day ends.
+The folder is inside `data/`, so it is never committed. Rebuild it by hand with
+`uv run tg-connector export`.
+
+### SQLite (source of truth)
+
+One file (`data/connector.db`, WAL mode, file mode 600). Open it with
 `sqlite3` or any viewer such as *DB Browser for SQLite*.
 
 | Table | Content |

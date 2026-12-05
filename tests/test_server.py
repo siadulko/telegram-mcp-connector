@@ -185,6 +185,8 @@ async def test_sync_now_twice_no_duplicates_no_extra_llm(env):
     assert second["messages"]["new"] == 0
     assert second["summaries"]["llm_calls"] == 0 and llm.calls == 1
     assert db.count_messages() == 3
+    assert first["markdown_export"]["files"] == 1
+    assert second["markdown_export"] == {"files": 1, "updated": 0, "removed": 0}
 
 
 async def test_sync_now_without_today_spends_nothing(env):

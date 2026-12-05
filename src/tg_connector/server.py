@@ -212,6 +212,12 @@ def create_server(app: App) -> MCPServer:
             }
         else:
             out["summaries"] = "skipped: ANTHROPIC_API_KEY is not set"
+        if result.export_error:
+            out["markdown_export"] = {"error": result.export_error}
+        elif result.export:
+            out["markdown_export"] = {"files": result.export.files,
+                                      "updated": result.export.written,
+                                      "removed": result.export.removed}
         return out
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True))
