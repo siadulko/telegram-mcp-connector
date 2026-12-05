@@ -46,7 +46,7 @@ SQLite, the [Anthropic API](https://docs.anthropic.com) for summaries.
 ```mermaid
 flowchart LR
     subgraph Triggers
-        A["launchd<br/>daily 09:00"]
+        A["launchd<br/>daily 09:00<br/>or every N h"]
         B["Claude: sync_now"]
         C["CLI: tg-connector sync"]
     end
@@ -71,7 +71,7 @@ flowchart LR
 The same flow as text:
 
 ```
-trigger (09:00 launchd | sync_now tool | CLI)
+trigger (launchd: 09:00 or every N h | sync_now tool | CLI)
   └─ take the "sync" lock  ── busy? → "already running", nothing done
        ├─ INGEST, per chat:
        │    Telegram ──(messages with id > cursor, oldest first, batches of 100)──►
@@ -152,14 +152,14 @@ All settings:
 | `TG_SESSION_PATH` | `data/telegram.session` | Login session file (acts like a password, file mode 600). |
 | `ANTHROPIC_API_KEY` | — | For summaries. Not needed for sync without summaries. |
 | `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Model for summaries. `claude-sonnet-5-5` or `claude-opus-5-5` for richer summaries at a higher price (see [trade-offs](#design-decisions-and-trade-offs)). |
-| `ANTHROPIC_EFFORT` | `medium` | `low` / `medium` / `high`: cost vs depth. |
+| `ANTHROPIC_EFFORT` | `medium` | `low` / `medium` / `high` / `xhigh` / `max`: cost vs depth. |
 | `DB_PATH` | `data/connector.db` | SQLite database. |
 | `SYNC_CHATS` | empty | Comma-separated chat ids to sync. Empty = all chats of `SYNC_KINDS`. |
 | `SYNC_KINDS` | `dm,group,supergroup` | Used when `SYNC_CHATS` is empty. Also: `channel`, `bot`. |
 | `SYNC_DAILY_AT` | `09:00` | Time of the daily sync, in `SUMMARY_TIMEZONE`. |
 | `SYNC_INTERVAL_HOURS` | empty | Empty = once a day at `SYNC_DAILY_AT`. A number 1–24 = sync every N hours instead (then `SYNC_DAILY_AT` is unused). Re-run `schedule install` after changing. |
 | `INITIAL_BACKFILL_DAYS` | `3` | How far back the **first** sync of a chat goes. |
-| `SUMMARY_TIMEZONE` | `Europe/Kyiv` | Where a "day" starts and ends. |
+| `SUMMARY_TIMEZONE` | `UTC` | Where a "day" starts and ends (`.env.example` sets `Europe/Kyiv`). |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail. |
 
 Relative paths are resolved against the folder that contains `.env`.
