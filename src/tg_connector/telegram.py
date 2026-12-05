@@ -230,3 +230,48 @@ class TelethonSource:
             kwargs["offset_date"] = since
         async for m in self.client.iter_messages(chat_id, **kwargs):
             yield to_stored(m, chat_id, self.tz)
+
+
+class TelethonGateway:
+    """Long-lived Telegram access for the MCP server.
+
+    Connects lazily on first use, so the server starts (and its non-Telegram
+    tools work) even if the session is missing or Telegram is unreachable.
+    """
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self._client: TelegramClient | None = None
+
+    async def client(self) -> TelegramClient:
+        if self._client is None or not self._client.is_connected():
+            self._client = await connect_authorized(self.settings)
+        return self._client
+
+    async def close(self) -> None:
+        if self._client is not None:
+            await self._client.disconnect()
+            self._client = None
+
+    async def source(self) -> TelethonSource:
+        return TelethonSource(await self.client(), self.settings.summary_timezone)
+
+    async def list_chats(self) -> list[ChatInfo]:
+        return await list_chats(await self.client())
+
+    async def chat_info(self, chat_id: int) -> ChatInfo:
+        entity = await (await self.client()).get_entity(chat_id)
+        kind = classify(entity)
+        if kind is None:
+            raise ValueError(f"chat {chat_id} is not a supported chat type")
+        return ChatInfo(utils.get_peer_id(entity), kind, display_title(entity),
+                        getattr(entity, "username", None), 0)
+
+    async def recent_messages(self, chat_id: int, limit: int) -> list[StoredMessage]:
+        msgs = await (await self.client()).get_messages(chat_id, limit=limit)
+        tz = self.settings.summary_timezone
+        return [to_stored(m, chat_id, tz) for m in reversed(msgs)]  # oldest first
+
+    async def send_message(self, chat_id: int, text: str, reply_to: int | None) -> int:
+        msg = await (await self.client()).send_message(chat_id, text, reply_to=reply_to)
+        return msg.id

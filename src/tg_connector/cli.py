@@ -6,7 +6,7 @@ import argparse
 import asyncio
 import sys
 
-from .config import ConfigError, Settings, load_settings
+from .config import ConfigError, Settings, find_env_file, load_settings
 from .db import Database
 from .llm import ClaudeSummarizer, render_summary
 from .logging_setup import setup_logging
@@ -190,6 +190,13 @@ def _status(s: Settings, _args: argparse.Namespace) -> int:
     return 0
 
 
+def _serve(s: Settings, _args: argparse.Namespace) -> int:
+    from .server import serve
+
+    asyncio.run(serve(s))  # stdio: stdout is the MCP protocol, logs go to stderr
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tg-connector")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -213,6 +220,7 @@ def main(argv: list[str] | None = None) -> int:
     p_show.add_argument("--to", dest="date_to", help="YYYY-MM-DD")
     p_show.add_argument("--all", action="store_true", help="include days with no work content")
     sub.add_parser("status", help="show per-chat cursors and stored message counts")
+    sub.add_parser("serve", help="run the MCP server on stdio (for Claude Desktop/Code)")
     args = parser.parse_args(argv)
 
     handlers = {
@@ -223,9 +231,10 @@ def main(argv: list[str] | None = None) -> int:
         "summarize": _summarize,
         "summaries": _summaries,
         "status": _status,
+        "serve": _serve,
     }
     try:
-        settings = load_settings()
+        settings = load_settings(find_env_file())
         setup_logging(settings.log_level)
         return handlers[args.command](settings, args)
     except ConfigError as e:

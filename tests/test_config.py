@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from tg_connector.config import ConfigError, Secret, load_settings
@@ -11,8 +13,11 @@ ENV_KEYS = [
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
+    # load_dotenv writes into os.environ; give each test a throwaway copy so
+    # values loaded from a test .env never leak into other tests.
+    monkeypatch.setattr(os, "environ", dict(os.environ))
     for key in ENV_KEYS:
-        monkeypatch.delenv(key, raising=False)
+        os.environ.pop(key, None)
 
 
 def test_secret_is_hidden():
@@ -73,3 +78,13 @@ def test_invalid_values(monkeypatch, key, value):
     monkeypatch.setenv(key, value)
     with pytest.raises(ConfigError):
         load_settings(env_file=None)
+
+
+def test_relative_paths_resolve_against_env_file(tmp_path, monkeypatch):
+    env = tmp_path / "proj" / ".env"
+    env.parent.mkdir()
+    env.write_text("DB_PATH=data/x.db\nTG_SESSION_PATH=/abs/s.session\n")
+    monkeypatch.chdir(tmp_path)  # started from another directory
+    s = load_settings(env)
+    assert s.db_path == env.parent / "data" / "x.db"
+    assert str(s.tg_session_path) == "/abs/s.session"

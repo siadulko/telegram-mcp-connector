@@ -118,10 +118,31 @@ class Settings:
                 pass
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def find_env_file() -> Path | None:
+    """.env in the current directory, else in the project root.
+
+    MCP clients (Claude Desktop) may start the server from any directory.
+    """
+    for candidate in (Path.cwd() / ".env", PROJECT_ROOT / ".env"):
+        if candidate.exists():
+            return candidate
+    return None
+
+
 def load_settings(env_file: str | os.PathLike[str] | None = ".env") -> Settings:
+    base = Path.cwd()
     if env_file and Path(env_file).exists():
         # Real environment variables take precedence over .env.
         load_dotenv(env_file, override=False)
+        # Relative paths in .env are relative to the .env file, not to cwd.
+        base = Path(env_file).resolve().parent
+
+    def _path(name: str, default: str) -> Path:
+        p = Path(os.getenv(name, "").strip() or default).expanduser()
+        return p if p.is_absolute() else base / p
 
     api_id_raw = os.getenv("TG_API_ID", "").strip()
     try:
@@ -154,11 +175,11 @@ def load_settings(env_file: str | os.PathLike[str] | None = ".env") -> Settings:
         tg_api_id=api_id,
         tg_api_hash=Secret(os.getenv("TG_API_HASH", "").strip()),
         tg_phone=Secret(os.getenv("TG_PHONE", "").strip()),
-        tg_session_path=Path(os.getenv("TG_SESSION_PATH", "data/telegram.session")),
+        tg_session_path=_path("TG_SESSION_PATH", "data/telegram.session"),
         anthropic_api_key=Secret(os.getenv("ANTHROPIC_API_KEY", "").strip()),
         anthropic_model=os.getenv("ANTHROPIC_MODEL", "").strip() or DEFAULT_MODEL,
         anthropic_effort=effort,
-        db_path=Path(os.getenv("DB_PATH", "data/connector.db")),
+        db_path=_path("DB_PATH", "data/connector.db"),
         sync_chats=_list("SYNC_CHATS"),
         sync_kinds=kinds,
         sync_daily_at=_daily_time("SYNC_DAILY_AT", "09:00"),
