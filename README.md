@@ -532,7 +532,8 @@ Reproduce it (uses a separate `data/demo/demo.db`, your main database is not tou
 ./scripts/demo.sh
 ```
 
-One contact name in the log was replaced for privacy.
+For privacy, two contact names and one private chat's id in the log were replaced
+(`Serhii`, `DM: friend`, `100000001`); everything else is the unedited output.
 
 ---
 
