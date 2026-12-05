@@ -45,7 +45,8 @@ SUMMARY_SCHEMA: dict[str, Any] = {
             "type": "boolean",
             "description": "False if the day had nothing worth remembering for work.",
         },
-        "headline": {"type": "string", "description": "One line, max ~15 words."},
+        "headline": {"type": "string",
+                     "description": "One line, max ~15 words, in the language of the messages."},
         "topics": {
             "type": "array",
             "items": {
@@ -107,7 +108,9 @@ if still unresolved.
 implied. Use the sender's name as owner; leave owner or due empty if unknown.
 - If nothing work-relevant happened, set has_work_content to false, write a \
 short neutral headline, and leave the lists empty.
-- Write in the language most of the messages are written in.
+- Write every field, the headline included, in the language most of the
+  messages are written in (a Ukrainian chat gets a Ukrainian headline), even
+  though these instructions are in English.
 - Be concise: a busy day is a few topics of 1-3 sentences each, not an essay. \
 Prefer concrete facts (names, numbers, dates) over vague phrasing.
 - Never include phone numbers, card numbers, passwords, codes or other \
