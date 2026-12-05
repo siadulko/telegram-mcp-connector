@@ -18,6 +18,7 @@ data/
 
 # --- Logs ---
 *.log
+!demo/*.log
 logs/
 
 # --- Task brief (not part of the code) ---

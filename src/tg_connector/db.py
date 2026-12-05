@@ -242,6 +242,37 @@ class Database:
                ORDER BY c.title"""
         ).fetchall()
 
+    def integrity_report(self) -> dict:
+        """Local consistency checks used by `tg-connector verify` and the demo.
+
+        - duplicate_messages: rows sharing (chat_id, message_id); must be 0
+          (also enforced by the primary key)
+        - duplicate_summaries: rows sharing (chat_id, day); must be 0
+        - cursor_behind_data: chats whose cursor is below a stored message id;
+          must be empty (cursor and batch are committed together)
+        """
+        c = self.conn
+        dup_msgs = c.execute(
+            "SELECT COUNT(*) - COUNT(DISTINCT chat_id || ':' || message_id) FROM messages"
+        ).fetchone()[0]
+        dup_sums = c.execute(
+            "SELECT COUNT(*) - COUNT(DISTINCT chat_id || ':' || day) FROM daily_summaries"
+        ).fetchone()[0]
+        behind = [
+            dict(r) for r in c.execute(
+                """SELECT m.chat_id, MAX(m.message_id) AS max_stored, s.last_message_id AS cursor
+                   FROM messages m JOIN sync_state s ON s.chat_id = m.chat_id
+                   GROUP BY m.chat_id HAVING MAX(m.message_id) > s.last_message_id"""
+            )
+        ]
+        return {
+            "messages": c.execute("SELECT COUNT(*) FROM messages").fetchone()[0],
+            "summaries": c.execute("SELECT COUNT(*) FROM daily_summaries").fetchone()[0],
+            "duplicate_messages": dup_msgs,
+            "duplicate_summaries": dup_sums,
+            "cursor_behind_data": behind,
+        }
+
     def messages_for_day(self, chat_id: int, day: str) -> list[sqlite3.Row]:
         return self.conn.execute(
             """SELECT * FROM messages WHERE chat_id = ? AND local_day = ?

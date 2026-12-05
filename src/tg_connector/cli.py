@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+from pathlib import Path
 
-from .config import ConfigError, Settings, find_env_file, load_settings
+from .config import PROJECT_ROOT, ConfigError, Settings, find_env_file, load_settings
 from .db import Database
 from .llm import ClaudeSummarizer, render_summary
 from .logging_setup import setup_logging
@@ -21,14 +22,22 @@ from .telegram import (
 )
 
 
+def _show_path(p: Path) -> str:
+    """Path relative to the project (keeps home-directory paths out of logs)."""
+    try:
+        return str(p.resolve().relative_to(PROJECT_ROOT))
+    except ValueError:
+        return str(p)
+
+
 def _check_config(s: Settings, _args: argparse.Namespace) -> int:
     print(f"TG_API_ID:          {'set' if s.tg_api_id else 'MISSING'}")
     print(f"TG_API_HASH:        {'set' if s.tg_api_hash else 'MISSING'}")
     print(f"TG_PHONE:           {'set' if s.tg_phone else 'not set'}")
-    print(f"TG_SESSION_PATH:    {s.tg_session_path}")
+    print(f"TG_SESSION_PATH:    {_show_path(s.tg_session_path)}")
     print(f"ANTHROPIC_API_KEY:  {'set' if s.anthropic_api_key else 'MISSING'}")
     print(f"ANTHROPIC_MODEL:    {s.anthropic_model} (effort {s.anthropic_effort})")
-    print(f"DB_PATH:            {s.db_path}")
+    print(f"DB_PATH:            {_show_path(s.db_path)}")
     print(f"SYNC_CHATS:         {s.sync_chats or 'all dialogs of SYNC_KINDS'}")
     print(f"SYNC_KINDS:         {', '.join(s.sync_kinds)}")
     print(f"SYNC_DAILY_AT:      {s.sync_daily_at:%H:%M}")
@@ -190,6 +199,67 @@ def _status(s: Settings, _args: argparse.Namespace) -> int:
     return 0
 
 
+async def _verify_async(s: Settings) -> int:
+    db = Database(s.db_path)
+    try:
+        rep = db.integrity_report()
+        cursors = {r["chat_id"]: (r["title"], r["last_message_id"]) for r in db.sync_overview()}
+    finally:
+        db.close()
+    ok = (rep["duplicate_messages"] == 0 and rep["duplicate_summaries"] == 0
+          and not rep["cursor_behind_data"])
+    print(f"stored messages:        {rep['messages']}")
+    print(f"stored summaries:       {rep['summaries']}")
+    print(f"duplicate messages:     {rep['duplicate_messages']}")
+    print(f"duplicate summaries:    {rep['duplicate_summaries']}")
+    print(f"cursor behind data:     {rep['cursor_behind_data'] or 'none'}")
+
+    # Gaps: compare each cursor with the newest message id on Telegram (read-only).
+    client = await connect_authorized(s)
+    try:
+        print("\nnewest message on Telegram vs our cursor:")
+        for chat_id, (title, cursor) in cursors.items():
+            msgs = await client.get_messages(chat_id, limit=1)
+            newest = msgs[0].id if msgs else 0
+            state = "up to date" if cursor == newest else (
+                "new messages since last sync" if newest > (cursor or 0) else "MISMATCH")
+            ok = ok and state != "MISMATCH"
+            print(f"  {chat_id:>16}  telegram={newest:<8} cursor={cursor or '-':<8} "
+                  f"{state}  {title}")
+    finally:
+        await client.disconnect()
+    print("\nRESULT:", "OK - no duplicates, nothing skipped" if ok else "PROBLEMS FOUND")
+    return 0 if ok else 1
+
+
+def _verify(s: Settings, _args: argparse.Namespace) -> int:
+    return asyncio.run(_verify_async(s))
+
+
+def _schedule(s: Settings, args: argparse.Namespace) -> int:
+    from . import scheduler
+
+    if args.action == "install":
+        when = scheduler.install(s)
+        _, differ = scheduler.local_run_time(s.sync_daily_at, s.summary_timezone)
+        print(f"Daily sync installed: every day at {when} "
+              f"({s.sync_daily_at:%H:%M} {s.summary_timezone.key}).")
+        if differ:
+            print("note: your Mac's timezone differs from SUMMARY_TIMEZONE; re-run "
+                  "`schedule install` after DST changes to keep the exact time.")
+        print(f"Log: {scheduler.log_path(s)}")
+    elif args.action == "uninstall":
+        removed = scheduler.uninstall()
+        print("Daily sync removed." if removed else "Daily sync was not installed.")
+    elif args.action == "run-now":
+        scheduler.run_now()
+        print(f"Started. Follow the log: tail -f '{scheduler.log_path(s)}'")
+    else:
+        for k, v in scheduler.status().items():
+            print(f"{k:>16}: {v}")
+    return 0
+
+
 def _serve(s: Settings, _args: argparse.Namespace) -> int:
     from .server import serve
 
@@ -221,6 +291,9 @@ def main(argv: list[str] | None = None) -> int:
     p_show.add_argument("--all", action="store_true", help="include days with no work content")
     sub.add_parser("status", help="show per-chat cursors and stored message counts")
     sub.add_parser("serve", help="run the MCP server on stdio (for Claude Desktop/Code)")
+    sub.add_parser("verify", help="check: no duplicates, cursors match Telegram (read-only)")
+    p_sched = sub.add_parser("schedule", help="manage the daily sync (macOS launchd)")
+    p_sched.add_argument("action", choices=["install", "uninstall", "status", "run-now"])
     args = parser.parse_args(argv)
 
     handlers = {
@@ -232,6 +305,8 @@ def main(argv: list[str] | None = None) -> int:
         "summaries": _summaries,
         "status": _status,
         "serve": _serve,
+        "verify": _verify,
+        "schedule": _schedule,
     }
     try:
         settings = load_settings(find_env_file())
