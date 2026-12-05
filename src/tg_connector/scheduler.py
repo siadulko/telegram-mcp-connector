@@ -1,4 +1,7 @@
-"""Daily scheduled sync via macOS launchd (a per-user LaunchAgent).
+"""Scheduled sync via macOS launchd (a per-user LaunchAgent).
+
+Default: once a day at SYNC_DAILY_AT (StartCalendarInterval). With
+SYNC_INTERVAL_HOURS=N: every N hours (StartInterval).
 
 Why launchd and not a timer inside the MCP server: the MCP server only runs
 while an MCP client (Claude) is open. launchd runs the job even if Claude is
@@ -46,19 +49,32 @@ def local_run_time(at: time, tz: ZoneInfo, on: date | None = None) -> tuple[time
 
 
 def build_plist(settings: Settings, python: str | None = None) -> dict:
-    run_at, _ = local_run_time(settings.sync_daily_at, settings.summary_timezone)
     log = str(log_path(settings))
-    return {
+    plist: dict = {
         "Label": LABEL,
         # The project's own interpreter: no dependency on PATH or on uv.
         "ProgramArguments": [python or sys.executable, "-m", "tg_connector.cli", "sync"],
         "WorkingDirectory": str(PROJECT_ROOT),
-        "StartCalendarInterval": {"Hour": run_at.hour, "Minute": run_at.minute},
         "StandardOutPath": log,
         "StandardErrorPath": log,
         "EnvironmentVariables": {"PYTHONUNBUFFERED": "1"},
         "ProcessType": "Background",
     }
+    if settings.sync_interval_hours:
+        # Every N hours, counted from when the job is loaded; runs missed during
+        # sleep are coalesced into one run on wake.
+        plist["StartInterval"] = settings.sync_interval_hours * 3600
+    else:
+        run_at, _ = local_run_time(settings.sync_daily_at, settings.summary_timezone)
+        plist["StartCalendarInterval"] = {"Hour": run_at.hour, "Minute": run_at.minute}
+    return plist
+
+
+def describe(plist: dict) -> str:
+    if "StartInterval" in plist:
+        return f"every {plist['StartInterval'] // 3600} h"
+    t = plist.get("StartCalendarInterval", {})
+    return f"every day at {t.get('Hour', 0):02d}:{t.get('Minute', 0):02d} local time"
 
 
 def _launchctl(*args: str) -> subprocess.CompletedProcess:
@@ -84,8 +100,7 @@ def install(settings: Settings) -> str:
     res = _launchctl("bootstrap", _domain(), str(path))
     if res.returncode != 0:
         raise RuntimeError(f"launchctl bootstrap failed: {res.stderr.strip() or res.stdout.strip()}")
-    t = data["StartCalendarInterval"]
-    return f"{t['Hour']:02d}:{t['Minute']:02d} local time"
+    return describe(data)
 
 
 def uninstall() -> bool:
@@ -110,8 +125,7 @@ def status() -> dict:
                     info[key] = line.split("=", 1)[1].strip()
     if path.exists():
         with path.open("rb") as f:
-            t = plistlib.load(f).get("StartCalendarInterval", {})
-        info["runs_at_local"] = f"{t.get('Hour', 0):02d}:{t.get('Minute', 0):02d}"
+            info["schedule"] = describe(plistlib.load(f))
     return info
 
 

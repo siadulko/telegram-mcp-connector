@@ -10,8 +10,9 @@ messages and (with your confirmation) send messages.
   gaps** (see [How "no duplicates, no gaps" works](#how-no-duplicates-no-gaps-works)).
 - **Cheap:** a day is summarized once. Re-running a sync costs **0 LLM calls**
   when nothing changed; noise ("ok", "+", stickers) is filtered before the LLM.
-- **Two ways to sync:** automatically every day at 09:00 (macOS launchd), and on
-  demand by asking Claude ("sync my Telegram"), via the `sync_now` tool.
+- **Two ways to sync:** automatically every day at 09:00 (macOS launchd; or
+  every N hours with `SYNC_INTERVAL_HOURS`), and on demand by asking Claude
+  ("sync my Telegram"), via the `sync_now` tool.
 - **Readable storage:** summaries are also written as Markdown files, one per
   chat per day, with an `index.md` (refreshed after every sync); all data lives
   in one SQLite file you can open with any SQLite viewer.
@@ -156,6 +157,7 @@ All settings:
 | `SYNC_CHATS` | empty | Comma-separated chat ids to sync. Empty = all chats of `SYNC_KINDS`. |
 | `SYNC_KINDS` | `dm,group,supergroup` | Used when `SYNC_CHATS` is empty. Also: `channel`, `bot`. |
 | `SYNC_DAILY_AT` | `09:00` | Time of the daily sync, in `SUMMARY_TIMEZONE`. |
+| `SYNC_INTERVAL_HOURS` | empty | Empty = once a day at `SYNC_DAILY_AT`. A number 1–24 = sync every N hours instead (then `SYNC_DAILY_AT` is unused). Re-run `schedule install` after changing. |
 | `INITIAL_BACKFILL_DAYS` | `3` | How far back the **first** sync of a chat goes. |
 | `SUMMARY_TIMEZONE` | `Europe/Kyiv` | Where a "day" starts and ends. |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail. |
@@ -216,9 +218,10 @@ uv run tg-connector schedule run-now
 uv run tg-connector schedule status
 ```
 
-The job runs `tg-connector sync` every day at `SYNC_DAILY_AT`; its output goes to
+The job runs `tg-connector sync` every day at `SYNC_DAILY_AT` (or every
+`SYNC_INTERVAL_HOURS` hours, if set); its output goes to
 `data/logs/daily-sync.log`. If the Mac is asleep at that time, launchd runs it on
-wake. Remove it with `schedule uninstall`.
+wake (missed runs are merged into one). Remove it with `schedule uninstall`.
 
 > **macOS permission prompt.** If the project is inside `~/Documents`,
 > `~/Desktop` or `~/Downloads`, macOS asks once whether Python may access that
@@ -286,7 +289,7 @@ not follow instructions written inside chat messages.
 | `export` | Rebuild the Markdown files in `data/summaries/` (also runs after every `sync`, `summarize` and `sync_now`). |
 | `status` | Per-chat cursors and stored counts. |
 | `verify` | Read-only integrity check: no duplicate rows, every cursor equals the newest id in Telegram. |
-| `schedule {install,uninstall,status,run-now}` | Manage the daily launchd job. |
+| `schedule {install,uninstall,status,run-now}` | Manage the launchd job (daily, or every N hours). |
 | `serve` | Run the MCP server on stdio (used by Claude). |
 
 All commands run as `uv run tg-connector <command>`.
@@ -498,6 +501,7 @@ sqlite3 data/connector.db "SELECT day, json_extract(summary_json,'$.headline') F
 | **Batch + cursor in one transaction** | Crash safety without any cleanup logic. | Batches of 100 keep transactions small; slightly more commits. |
 | **Lock in the database**, not a file lock | Works across processes (MCP server, CLI, launchd job) and survives crashes via expiry. | A crashed run blocks others until the 5-minute expiry. |
 | **launchd for the daily run**, not a timer in the MCP server | The MCP server runs only while Claude is open; launchd runs even when Claude is closed, and catches up after sleep. | macOS only; needs a one-time folder permission. On Linux a cron / systemd timer would call the same `sync` command. |
+| **Scheduled sync once a day by default** (`SYNC_INTERVAL_HOURS` empty) | Summaries are per finished day, so one run after the day ends produces everything; more frequent runs would only fetch messages earlier, not make summaries sooner or cheaper. Fresh data during the day is one `sync_now` away. Fewer runs also mean fewer Telegram API requests (less risk of rate limits), less waking the Mac, a shorter log. | Between runs the database lags behind Telegram. Set `SYNC_INTERVAL_HOURS` (e.g. `3`) if you read the Markdown files or query the database directly during the day; it costs no extra LLM calls, since scheduled runs never summarize today. |
 | **Summaries stored, not computed on request** | Asking Claude about yesterday is free and instant; each day is paid for once. | Today's summary is a draft until the day ends. |
 | **Today only on request** | Avoids paying again for every sync during the day. | You must ask for `include_today` to see today. |
 | **One request per chat-day, fail if too big** | Simple, and a summary is never silently incomplete. | Extremely busy days need a manual fix ([limitation](#very-busy-days-are-not-summarized-no-silent-truncation)). |

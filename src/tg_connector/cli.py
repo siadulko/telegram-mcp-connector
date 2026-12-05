@@ -40,7 +40,10 @@ def _check_config(s: Settings, _args: argparse.Namespace) -> int:
     print(f"DB_PATH:            {_show_path(s.db_path)}")
     print(f"SYNC_CHATS:         {s.sync_chats or 'all dialogs of SYNC_KINDS'}")
     print(f"SYNC_KINDS:         {', '.join(s.sync_kinds)}")
-    print(f"SYNC_DAILY_AT:      {s.sync_daily_at:%H:%M}")
+    if s.sync_interval_hours:
+        print(f"SYNC_INTERVAL:      every {s.sync_interval_hours} h (SYNC_DAILY_AT unused)")
+    else:
+        print(f"SYNC_DAILY_AT:      {s.sync_daily_at:%H:%M} (once a day)")
     print(f"INITIAL_BACKFILL:   {s.initial_backfill_days} days")
     print(f"SUMMARY_TIMEZONE:   {s.summary_timezone.key}")
     return 0
@@ -266,16 +269,21 @@ def _schedule(s: Settings, args: argparse.Namespace) -> int:
 
     if args.action == "install":
         when = scheduler.install(s)
-        _, differ = scheduler.local_run_time(s.sync_daily_at, s.summary_timezone)
-        print(f"Daily sync installed: every day at {when} "
-              f"({s.sync_daily_at:%H:%M} {s.summary_timezone.key}).")
+        if s.sync_interval_hours:
+            print(f"Scheduled sync installed: {when}. Finished days are summarized; "
+                  "today is not (no extra LLM cost).")
+            differ = False
+        else:
+            _, differ = scheduler.local_run_time(s.sync_daily_at, s.summary_timezone)
+            print(f"Daily sync installed: {when} "
+                  f"({s.sync_daily_at:%H:%M} {s.summary_timezone.key}).")
         if differ:
             print("note: your Mac's timezone differs from SUMMARY_TIMEZONE; re-run "
                   "`schedule install` after DST changes to keep the exact time.")
         print(f"Log: {scheduler.log_path(s)}")
     elif args.action == "uninstall":
         removed = scheduler.uninstall()
-        print("Daily sync removed." if removed else "Daily sync was not installed.")
+        print("Scheduled sync removed." if removed else "Scheduled sync was not installed.")
     elif args.action == "run-now":
         scheduler.run_now()
         print(f"Started. Follow the log: tail -f '{scheduler.log_path(s)}'")
@@ -319,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("status", help="show per-chat cursors and stored message counts")
     sub.add_parser("serve", help="run the MCP server on stdio (for Claude Desktop/Code)")
     sub.add_parser("verify", help="check: no duplicates, cursors match Telegram (read-only)")
-    p_sched = sub.add_parser("schedule", help="manage the daily sync (macOS launchd)")
+    p_sched = sub.add_parser("schedule", help="manage the scheduled sync (macOS launchd)")
     p_sched.add_argument("action", choices=["install", "uninstall", "status", "run-now"])
     args = parser.parse_args(argv)
 

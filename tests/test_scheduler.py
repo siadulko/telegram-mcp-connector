@@ -7,12 +7,12 @@ from tg_connector.db import Database
 from tg_connector.models import StoredMessage
 
 
-def settings(tmp_path, tz="Europe/Kyiv", at=time(9, 0)) -> Settings:
+def settings(tmp_path, tz="Europe/Kyiv", at=time(9, 0), every=None) -> Settings:
     return Settings(
         tg_api_id=1, tg_api_hash=Secret("SECRET-HASH"), tg_phone=Secret("+380000"),
         tg_session_path=tmp_path / "s.session", anthropic_api_key=Secret("sk-ant-SECRET"),
         anthropic_model="m", db_path=tmp_path / "data" / "connector.db",
-        summary_timezone=ZoneInfo(tz), sync_daily_at=at,
+        summary_timezone=ZoneInfo(tz), sync_daily_at=at, sync_interval_hours=every,
     )
 
 
@@ -23,8 +23,21 @@ def test_plist_runs_sync_daily_without_secrets(tmp_path, monkeypatch):
     assert p["ProgramArguments"] == ["/venv/bin/python", "-m", "tg_connector.cli", "sync"]
     assert "--include-today" not in p["ProgramArguments"]  # scheduled runs never pay for today
     assert p["StartCalendarInterval"] == {"Hour": 9, "Minute": 0}
+    assert "StartInterval" not in p
+    assert scheduler.describe(p) == "every day at 09:00 local time"
     assert p["WorkingDirectory"] == str(PROJECT_ROOT)
     assert p["StandardOutPath"].endswith("data/logs/daily-sync.log")
+    dumped = repr(p)
+    for secret in ("SECRET-HASH", "sk-ant-SECRET", "+380000"):
+        assert secret not in dumped
+
+
+def test_plist_every_n_hours_without_secrets(tmp_path):
+    p = scheduler.build_plist(settings(tmp_path, every=6), python="/venv/bin/python")
+    assert p["StartInterval"] == 6 * 3600
+    assert "StartCalendarInterval" not in p  # SYNC_DAILY_AT is unused in this mode
+    assert p["ProgramArguments"] == ["/venv/bin/python", "-m", "tg_connector.cli", "sync"]
+    assert scheduler.describe(p) == "every 6 h"
     dumped = repr(p)
     for secret in ("SECRET-HASH", "sk-ant-SECRET", "+380000"):
         assert secret not in dumped

@@ -8,6 +8,7 @@ ENV_KEYS = [
     "TG_API_ID", "TG_API_HASH", "TG_PHONE", "TG_SESSION_PATH", "ANTHROPIC_API_KEY",
     "ANTHROPIC_MODEL", "DB_PATH", "SYNC_CHATS", "SYNC_KINDS", "SYNC_DAILY_AT",
     "INITIAL_BACKFILL_DAYS", "SUMMARY_TIMEZONE", "LOG_LEVEL", "ANTHROPIC_EFFORT",
+    "SYNC_INTERVAL_HOURS",
 ]
 
 
@@ -35,6 +36,7 @@ def test_defaults_without_env():
     assert s.anthropic_model == "claude-opus-5-5"
     assert s.anthropic_effort == "medium"
     assert s.sync_daily_at.hour == 9 and s.sync_daily_at.minute == 0
+    assert s.sync_interval_hours is None  # once a day by default
     assert s.summary_timezone.key == "UTC"
     with pytest.raises(ConfigError):
         s.require_telegram()
@@ -72,6 +74,9 @@ def test_parses_lists_and_timezone(monkeypatch):
         ("SYNC_DAILY_AT", "9am"),
         ("SYNC_DAILY_AT", "25:00"),
         ("ANTHROPIC_EFFORT", "turbo"),
+        ("SYNC_INTERVAL_HOURS", "0"),
+        ("SYNC_INTERVAL_HOURS", "25"),
+        ("SYNC_INTERVAL_HOURS", "2.5"),
     ],
 )
 def test_invalid_values(monkeypatch, key, value):
@@ -88,3 +93,8 @@ def test_relative_paths_resolve_against_env_file(tmp_path, monkeypatch):
     s = load_settings(env)
     assert s.db_path == env.parent / "data" / "x.db"
     assert str(s.tg_session_path) == "/abs/s.session"
+
+
+def test_sync_interval_hours(monkeypatch):
+    monkeypatch.setenv("SYNC_INTERVAL_HOURS", " 6 ")
+    assert load_settings(env_file=None).sync_interval_hours == 6

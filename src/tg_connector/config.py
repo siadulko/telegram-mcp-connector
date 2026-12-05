@@ -86,6 +86,8 @@ class Settings:
     sync_chats: list[str] = field(default_factory=list)
     sync_kinds: tuple[str, ...] = DEFAULT_KINDS
     sync_daily_at: time = field(default_factory=lambda: time(9, 0))
+    # None = once a day at sync_daily_at; N = every N hours (then sync_daily_at is unused)
+    sync_interval_hours: int | None = None
     initial_backfill_days: int = 3
     summary_timezone: ZoneInfo = field(default_factory=lambda: ZoneInfo("UTC"))
 
@@ -165,6 +167,11 @@ def load_settings(env_file: str | os.PathLike[str] | None = ".env") -> Settings:
     if backfill < 0:
         raise ConfigError("INITIAL_BACKFILL_DAYS must be >= 0")
 
+    interval_raw = os.getenv("SYNC_INTERVAL_HOURS", "").strip()
+    interval = _int("SYNC_INTERVAL_HOURS", 0) if interval_raw else None
+    if interval is not None and not 1 <= interval <= 24:
+        raise ConfigError("SYNC_INTERVAL_HOURS must be empty (daily) or 1..24")
+
     effort = (os.getenv("ANTHROPIC_EFFORT", "").strip() or "medium").lower()
     if effort not in EFFORT_LEVELS:
         raise ConfigError(f"ANTHROPIC_EFFORT must be one of {EFFORT_LEVELS}, got {effort!r}")
@@ -188,6 +195,7 @@ def load_settings(env_file: str | os.PathLike[str] | None = ".env") -> Settings:
         sync_chats=_list("SYNC_CHATS"),
         sync_kinds=kinds,
         sync_daily_at=_daily_time("SYNC_DAILY_AT", "09:00"),
+        sync_interval_hours=interval,
         initial_backfill_days=backfill,
         summary_timezone=tz,
         log_level=(os.getenv("LOG_LEVEL", "").strip() or "INFO").upper(),
