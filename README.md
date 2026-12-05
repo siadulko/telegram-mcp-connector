@@ -30,12 +30,13 @@ SQLite, the [Anthropic API](https://docs.anthropic.com) for summaries.
 4. [Command line](#command-line)
 5. [How "no duplicates, no gaps" works](#how-no-duplicates-no-gaps-works)
 6. [Summaries and cost control](#summaries-and-cost-control)
-7. [Storage](#storage)
-8. [Privacy and security](#privacy-and-security)
-9. [Design decisions and trade-offs](#design-decisions-and-trade-offs)
-10. [Demo](#demo)
-11. [Tests](#tests)
-12. [Limitations and possible improvements](#limitations-and-possible-improvements)
+7. [Example output](#example-output)
+8. [Storage](#storage)
+9. [Privacy and security](#privacy-and-security)
+10. [Design decisions and trade-offs](#design-decisions-and-trade-offs)
+11. [Demo](#demo)
+12. [Tests](#tests)
+13. [Limitations and possible improvements](#limitations-and-possible-improvements)
 
 ---
 
@@ -354,6 +355,67 @@ runs → 0 calls.
 
 ---
 
+## Example output
+
+Two real summaries from the [demo run](#demo) (participant names replaced),
+as they appear in the Markdown export. 11 and 8 messages in, a few lines out;
+acknowledgements and small talk were dropped by the noise filter and the model.
+
+<details open>
+<summary><code>data/summaries/2026-12-04/проєкт-впровадження-нової-crm.md</code></summary>
+
+#### Проєкт: впровадження нової CRM — 2026-12-04
+
+_final · 11 messages · model: claude-opus-5-5_
+
+**Пілот CRM з 15 січня для відділу продажів; міграцію веде Олена**
+
+##### Topics
+- **Підсумок дзвінка з постачальником CRM**: Пілот нової CRM стартує 15 січня, лише для відділу продажів. Наступний дзвінок з постачальником — у вівторок о 14:00.
+- **Міграція клієнтської бази**: Міграцію бере на себе Олена Коваль, ІТ допоможе з вивантаженням. Ризик: у старій базі близько 3 000 дублікатів клієнтів, їх треба почистити до міграції.
+- **Проблеми з інвойсами**: Олена помітила, що частина інвойсів має невірну валюту або некоректний курс; подальших дій не обговорювали.
+
+##### Decisions
+- Запуск пілоту CRM з 15 січня, тільки для відділу продажів
+- Олена Коваль відповідає за міграцію клієнтської бази, ІТ допомагає з вивантаженням
+
+##### Action items
+- [ ] **Олена Коваль**: Провести міграцію клієнтської бази в нову CRM (з допомогою ІТ у вивантаженні) _(due до 15 січня)_
+- [ ] Почистити ~3 000 дублікатів клієнтів у старій базі перед міграцією _(due до міграції)_
+- [ ] **ІТ**: Допомогти з вивантаженням даних зі старої бази
+
+##### Open questions
+- Хто чистить дублікати в старій базі і як саме?
+- Чому частина інвойсів має невірну валюту або некоректний курс, і хто це виправляє?
+
+Participants: Олена Коваль, Андрій Мельник
+
+</details>
+
+<details open>
+<summary><code>data/summaries/2026-12-04/офіс-загальне-переважно-шум.md</code></summary>
+
+#### Офіс — загальне» (переважно шум) — 2026-12-04
+
+_final · 8 messages · model: claude-opus-5-5_
+
+**Офіс з понеділка працює з 9:00 до 18:00**
+
+##### Topics
+- **Графік роботи офісу**: Олена Коваль повідомила, що з понеділка офіс працює з 9:00 до 18:00; раніше охорона не відкриває.
+
+##### Decisions
+- З понеділка офіс відкритий з 9:00 до 18:00, раніше охорона не відкриває
+
+Participants: Олена Коваль, Андрій Мельник
+
+</details>
+
+The same example as a file: [examples/summary-example.md](examples/summary-example.md).
+`get_summaries` (MCP) and `tg-connector summaries` return the same content.
+
+---
+
 ## Storage
 
 Two layers: the **SQLite database** is the source of truth, and a **Markdown
@@ -380,7 +442,8 @@ rewritten only if its content changed, and files that no longer match a summary
 (for example after a chat was renamed) are removed, so there are never two files
 for the same chat and day. Today's summary is marked *draft* until the day ends.
 The folder is inside `data/`, so it is never committed. Rebuild it by hand with
-`uv run tg-connector export`.
+`uv run tg-connector export`. An example file is in
+[examples/summary-example.md](examples/summary-example.md).
 
 ### SQLite (source of truth)
 
