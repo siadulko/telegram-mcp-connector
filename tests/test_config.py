@@ -33,7 +33,7 @@ def test_defaults_without_env():
     assert s.tg_api_id is None
     assert s.sync_kinds == ("dm", "group", "supergroup")
     assert s.initial_backfill_days == 3
-    assert s.anthropic_model == "claude-opus-5-5"
+    assert s.anthropic_model == "claude-haiku-5-5"
     assert s.anthropic_effort == "medium"
     assert s.sync_daily_at.hour == 9 and s.sync_daily_at.minute == 0
     assert s.sync_interval_hours is None  # once a day by default

@@ -7,6 +7,7 @@ import pytest
 
 from tg_connector.llm import (
     FALLBACK_BETA,
+    FALLBACK_MODELS,
     MAX_INPUT_CHARS,
     SUMMARY_SCHEMA,
     SYSTEM_PROMPT,
@@ -103,3 +104,14 @@ def test_render_summary():
     assert text.splitlines()[0] == "CRM launch planned"
     assert "Ann: Prepare import (due 12.12)" in text
     assert "Participants: Ann, Bob" in text
+
+
+async def test_haiku_request_has_no_fallback_params():
+    # claude-haiku-5-5 has no server-side fallback: sending it would be rejected
+    client = FakeClient(response(json.dumps(GOOD), model="claude-haiku-5-5"))
+    await ClaudeSummarizer(client, "claude-haiku-5-5", "medium").summarize(
+        "CRM", "2026-12-03", MSGS)
+    k = client.kwargs
+    assert "betas" not in k and "fallbacks" not in k
+    assert k["output_config"]["format"]["type"] == "json_schema"
+    assert "claude-haiku-5-5" not in FALLBACK_MODELS and "claude-opus-5-5" in FALLBACK_MODELS

@@ -151,7 +151,7 @@ All settings:
 | `TG_API_ID`, `TG_API_HASH`, `TG_PHONE` | — | Telegram app credentials and your phone. |
 | `TG_SESSION_PATH` | `data/telegram.session` | Login session file (acts like a password, file mode 600). |
 | `ANTHROPIC_API_KEY` | — | For summaries. Not needed for sync without summaries. |
-| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Model for summaries. |
+| `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Model for summaries. `claude-sonnet-5-5` or `claude-opus-5-5` for richer summaries at a higher price (see [trade-offs](#design-decisions-and-trade-offs)). |
 | `ANTHROPIC_EFFORT` | `medium` | `low` / `medium` / `high`: cost vs depth. |
 | `DB_PATH` | `data/connector.db` | SQLite database. |
 | `SYNC_CHATS` | empty | Comma-separated chat ids to sync. Empty = all chats of `SYNC_KINDS`. |
@@ -344,6 +344,8 @@ Details worth noting:
   text, and pure acknowledgements ("ok", "+", "дякую", "😂") are dropped. Short
   answers that carry meaning ("так", "ні", "добре") are kept. A day that is only
   noise is stored as empty **without an LLM call**.
+- **Cheap model by default:** `claude-haiku-5-5`, switchable in `.env`
+  (see [trade-offs](#design-decisions-and-trade-offs)).
 - **Prompt caching:** the long system prompt is cached, so each next call in a
   run reads it from cache (see `cache_read` in the demo log).
 - **Fails loudly, never truncates:** a day bigger than ~400k characters is not
@@ -360,7 +362,8 @@ runs → 0 calls.
 
 ## Example output
 
-Two real summaries from the [demo run](#demo) (participant names replaced),
+Two real summaries from the [demo run](#demo) (participant names replaced;
+the demo used `claude-opus-5-5`, set in `.env`),
 as they appear in the Markdown export. 11 and 8 messages in, a few lines out;
 acknowledgements and small talk were dropped by the noise filter and the model.
 
@@ -505,6 +508,7 @@ sqlite3 data/connector.db "SELECT day, json_extract(summary_json,'$.headline') F
 | **Summaries stored, not computed on request** | Asking Claude about yesterday is free and instant; each day is paid for once. | Today's summary is a draft until the day ends. |
 | **Today only on request** | Avoids paying again for every sync during the day. | You must ask for `include_today` to see today. |
 | **One request per chat-day, fail if too big** | Simple, and a summary is never silently incomplete. | Extremely busy days need a manual fix ([limitation](#very-busy-days-are-not-summarized-no-silent-truncation)). |
+| **Default model `claude-haiku-5-5`** | A daily summary is a short, structured task over a few dozen pre-filtered messages; Haiku 5.5 handles it, supports the same structured output and effort settings, and costs $0.10 / $0.50 per million tokens in / out, about 40x less than Opus 5.5 ($4 / $20) and 20x less than Sonnet 5.5 ($2 / $10). | Quality vs cost: on long, tangled days a stronger model catches more nuance (implicit decisions, who owns what, mixed languages), and Haiku has no server-side refusal fallback (a declined day is reported and retried next run; Opus / Sonnet requests re-route automatically). To switch, set `ANTHROPIC_MODEL=claude-sonnet-5-5` (or `claude-opus-5-5`) in `.env`, optionally `ANTHROPIC_EFFORT=high`. Existing summaries are kept; the new model is used for days summarized from then on. |
 | **Structured JSON output** (schema) | Consistent sections, easy to render and query. | Slightly less free-form than prose. |
 | **SQLite** | Zero setup, one readable file, transactions. | Single machine; fine for a personal account. |
 | **First sync limited to `INITIAL_BACKFILL_DAYS`** | Predictable first-run time and cost. | Older history isn't summarized (can be raised before the first sync). |

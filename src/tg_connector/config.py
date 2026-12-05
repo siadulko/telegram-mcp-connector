@@ -53,7 +53,9 @@ def _int(name: str, default: int) -> int:
 
 SUPPORTED_KINDS = ("dm", "bot", "group", "supergroup", "channel")
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
-DEFAULT_MODEL = "claude-opus-5-5"
+# Short structured summaries of a few dozen messages: Haiku is enough and
+# ~40x cheaper per token than Opus. Override with ANTHROPIC_MODEL.
+DEFAULT_MODEL = "claude-haiku-5-5"
 DEFAULT_KINDS = ("dm", "group", "supergroup")
 
 

@@ -24,6 +24,13 @@ from .noise import CleanMessage
 log = logging.getLogger(__name__)
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# Models that accept server-side refusal fallbacks (`fallbacks="default"`).
+# Others (e.g. claude-haiku-5-5) get a plain request; a refusal there is
+# reported as an error for that day and retried on the next run.
+FALLBACK_MODELS = frozenset({
+    "claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5",
+    "claude-sonnet-5-5",
+})
 MAX_OUTPUT_TOKENS = 16000
 # ~100k tokens of chat text. Above this we fail loudly instead of silently
 # truncating a day. Messages are still stored; see README "Limitations" for the
@@ -180,11 +187,14 @@ class ClaudeSummarizer:
                 f"{len(content)} chars of messages for one day exceeds {MAX_INPUT_CHARS}; "
                 "not truncating silently"
             )
+        fallback: dict[str, Any] = (
+            {"betas": [FALLBACK_BETA], "fallbacks": "default"}
+            if self.model in FALLBACK_MODELS else {}
+        )
         response = await self.client.beta.messages.create(
             model=self.model,
             max_tokens=MAX_OUTPUT_TOKENS,
-            betas=[FALLBACK_BETA],
-            fallbacks="default",
+            **fallback,
             system=[{
                 "type": "text",
                 "text": SYSTEM_PROMPT,
